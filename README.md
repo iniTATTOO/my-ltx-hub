@@ -77,3 +77,19 @@ jasna-ltx/
 - 位于 `.github/workflows/sync.yml` 的 GitHub 定时机器人会在云端每 6 小时自动运行 `sync.js`。
 - 一旦检测到有新片发布，机器人会自动更新数据并提交到你的 GitHub。
 - Cloudflare 会在 10 秒内自动检测到 GitHub 变动，完成新资源的自动上线发布！
+
+---
+
+## 📚 扩展数据来源
+
+2026-12-27 在原有数据基础上，合并了以下公开的同类 Jasna-LTX 数据源（只补充作品元数据与 ed2k / 磁力链接索引，不托管任何文件）：
+
+| 来源 | 数据文件 | 规模 | 本次补充 |
+| --- | --- | --- | --- |
+| [LargeFace/jasna-ltx](https://github.com/LargeFace/jasna-ltx)（原站 API 快照；`qun950303/jasna-ltx`、`silent1214/jasna-ltx-mirror` 是其子集） | `data/movies.json` | 10,945 部 | 新增 6,259 部；4,686 部重叠作品的确认状态与链接以「任一来源已确认即确认」合并（1,116 部转为已确认、1,000 部补上链接） |
+| [liqman/ltx-catalogue](https://github.com/liqman/ltx-catalogue)（MIT，每日全量快照，数据来自 ltxlib.dpdns.org） | `data/ltx_catalogue.csv` | 11,259 行 | 新增 471 部（该 CSV 不含分类/截图字段） |
+| [jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site)（同源复刻） | `data/movies.json` | 5,521 部 | 新增 42 部待确认条目 |
+
+合并后共 **12,299 部**（已确认 10,645 / 待确认 1,654）。合并脚本为 `scripts/merge_extra_sources.py`，各来源的 commit、统计与校验值见 `data/merge-report.json`。
+
+> 说明：以上来源均为第三方公开仓库，仅供个人研究；作品的版权、链接有效性及所在地区法律法规请自行核实，请勿公开传播或用于商业用途。
