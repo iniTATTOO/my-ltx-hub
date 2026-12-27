@@ -93,3 +93,12 @@ jasna-ltx/
 合并后共 **12,299 部**（已确认 10,645 / 待确认 1,654）。合并脚本为 `scripts/merge_extra_sources.py`，各来源的 commit、统计与校验值见 `data/merge-report.json`。
 
 > 说明：以上来源均为第三方公开仓库，仅供个人研究；作品的版权、链接有效性及所在地区法律法规请自行核实，请勿公开传播或用于商业用途。
+
+## 📡 RSS 订阅（最新磁力）
+
+站点提供一个自动生成的 RSS：<https://msinc-ltx-hub.pages.dev/rss.xml>
+
+- 内容：按入库时间倒序的最新 100 个**磁力（magnet）**作品，标题即 torrent 名（如 `[LTX无码破解] KV-154 ...`），`<link>` 与 `<enclosure>` 都是 magnet URI；ed2k / 无链接作品不进入 RSS。
+- 更新：`.github/workflows/rss.yml` 在每次「自动更新 Jasna-LTX 数据」成功后运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。
+- qBittorrent：在 RSS 订阅里添加上述 URL 即可浏览。若要新磁力出现时自动下载，在「RSS 下载器」新建规则：必须包含 = 你想追的女优/系列关键词（可用正则），启用规则并打开 RSS 自动下载。不要用 `.*` 全量匹配——每天会新增几十个几 GB 的任务。
+- 本地重新生成：`python scripts/gen_rss.py`（可设 `LTX_RSS_LIMIT` 控制条数）。
