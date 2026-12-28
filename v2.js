@@ -141,7 +141,7 @@
       '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
       '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +
-      '<a class="v2tn v2tn-round" href="/" title="完整设置 / 旧版首页">' + gear + '</a>' +
+      '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
       '<a class="v2tn v2tn-round" href="/" title="我的（前往完整版）">' + user + '</a>';
     head.appendChild(nav);
@@ -164,6 +164,25 @@
     side.appendChild(inp);
     side.removeAttribute('aria-hidden');
   }
+})();
+
+/* v2 prefs overlay: opens the captured original settings panel in a same-origin iframe */
+(function () {
+  window.v2openPrefs = function (ev) {
+    if (ev) ev.preventDefault();
+    var old = document.getElementById('v2prefsFrame');
+    if (old) { old.remove(); return; }
+    var f = document.createElement('iframe');
+    f.id = 'v2prefsFrame';
+    f.src = '/v2prefs.html?embed=1';
+    f.title = '外观与偏好';
+    f.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:9000;background:transparent';
+    document.body.appendChild(f);
+    window.__v2prefsHandler = function (e) {
+      if (e.data === 'v2prefs-close') { f.remove(); window.removeEventListener('message', window.__v2prefsHandler); }
+    };
+    window.addEventListener('message', window.__v2prefsHandler);
+  };
 })();
 
 /* v2 quick browse: 评分 / 热门 / 推荐 / 随机 + 排序 select (original-style toolbar) */
