@@ -389,13 +389,22 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
     let id=Math.random().toString(36).slice(2)+Date.now(); let resolve=null; let p=new Promise(r=>resolve=r); pending={id,resolve};
     btn.disabled=true; let old=btn.textContent; btn.textContent='处理中…';
     document.dispatchEvent(new CustomEvent('ltx115:add',{detail:JSON.stringify({id,urls:[link],target})}));
+    window.v2record=window.v2record||function(card,method,ok,msg){ try{ let a=[]; try{ a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); }catch(e){} if(!Array.isArray(a)) a=[]; let code=card.dataset.code; let old=a.find(x=>x&&x.code===code); if(old) a=a.filter(x=>x!==old); let now=Date.now(); a.unshift({ code:code, at:now, ok:!!ok, via:method, msg:msg||'', n:old?((old.n||0)+1):1, first:old?(old.first||old.at||now):now, title:card.dataset.title||code, link:card.dataset.link||'', cover:card.dataset.cover||'' }); localStorage.setItem('ltx.dlHistory',JSON.stringify(a.slice(0,500))); }catch(e){} };
     Promise.race([p,new Promise(r=>setTimeout(()=>r({ok:false,msg:'脚本没有响应（是否已安装/启用油猴脚本？）'}),31000))]).then(res=>{
-      btn.disabled=false; btn.textContent=old; if(res && res.ok){ toast(card.dataset.code+' 已提交（'+method+'）'); btn.textContent='✓ 已添加'; btn.classList.add('abtn'); } else { toast('添加失败：'+((res&&res.msg)||'未知错误')); }
+      btn.disabled=false; btn.textContent=old;
+      if(res && res.ok){
+        toast(card.dataset.code+' 已提交（'+method+'）'); btn.textContent='✓ 已添加'; btn.classList.add('abtn');
+        if(window.v2record) window.v2record(card,method,true,'');
+        try{ let pr=window.v2readPrefs?window.v2readPrefs():{}; if(pr.unfavAfterDownload){ let fa=JSON.parse(localStorage.getItem('v2.favs')||'[]'); let i=fa.indexOf(card.dataset.code); if(i>=0){ fa.splice(i,1); localStorage.setItem('v2.favs',JSON.stringify(fa)); if(window.v2syncFav) window.v2syncFav(); if(window.v2applyPrefs) window.v2applyPrefs(); if(window.__v2apply) window.__v2apply(); } } }catch(e){}
+      } else {
+        let mm=(res&&res.msg)||'未知错误'; toast('添加失败：'+mm);
+        if(window.v2record) window.v2record(card,method,false,mm);
+      }
     });
   };
 })();
 </script>
 
-<script src="/v2.js?v=17" defer></script>
+<script src="/v2.js?v=18" defer></script>
 </body>
 </html>
