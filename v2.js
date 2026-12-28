@@ -138,7 +138,7 @@
     nav.innerHTML =
       '<button class="v2tn" type="button" data-view="fav" onclick="v2view(this)" title="我的收藏">' + heart + '<span>收藏</span></button>' +
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
-      '<a class="v2tn" href="/" title="片单（前往完整版）">' + list + '<span>片单</span></a>' +
+      '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
       '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +
       '<a class="v2tn v2tn-round" href="/" title="完整设置 / 旧版首页">' + gear + '</a>' +
