@@ -214,6 +214,7 @@
     try {
       var th = P.theme === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : P.theme;
       document.documentElement.setAttribute('data-theme', th === 'light' ? 'light' : 'dark');
+      document.documentElement.setAttribute('data-cover', P.cover === 'landscape' ? 'landscape' : 'portrait');
     } catch (e) {}
     var cards = document.querySelectorAll('.v2card');
     var now = Date.now();
@@ -248,6 +249,13 @@
     if (e.data.type === 'v2prefs') { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
     else if (e.data.type === 'v2prefs-nav') { location.href = '/'; }
   });
+  try {
+    if (window.matchMedia) {
+      var v2mq = window.matchMedia('(prefers-color-scheme: light)');
+      var v2mqHandler = function () { if (window.v2readPrefs().theme === 'system') window.v2applyPrefs(); };
+      if (v2mq.addEventListener) v2mq.addEventListener('change', v2mqHandler); else if (v2mq.addListener) v2mq.addListener(v2mqHandler);
+    }
+  } catch (e) {}
   if (document.querySelector('.v2card')) window.v2applyPrefs();
 })();
 
