@@ -102,3 +102,12 @@ jasna-ltx/
 - 更新：`.github/workflows/rss.yml` 在每次「自动更新 Jasna-LTX 数据」成功后运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。
 - qBittorrent：在 RSS 订阅里添加上述 URL 即可浏览。若要新磁力出现时自动下载，在「RSS 下载器」新建规则：必须包含 = 你想追的女优/系列关键词（可用正则），启用规则并打开 RSS 自动下载。不要用 `.*` 全量匹配——每天会新增几十个几 GB 的任务。
 - 本地重新生成：`python scripts/gen_rss.py`（可设 `LTX_RSS_LIMIT` 控制条数）。
+
+## BitComet 磁力下载
+
+「设置 → 下载设置」新增 BitComet 方式：网页里的 **magnet（磁力）** 作品可直接交给本机运行的 BitComet 下载。
+
+- 前提：BitComet 已开启「远程下载 / Web 界面」（本机地址 `http://127.0.0.1:8080`），并知道用户名 / 密码。
+- 在网站「设置 → 下载设置」选 BitComet，填 Web UI 地址、用户名、密码（保存目录可留空，使用 BitComet 的默认下载目录），点「测试连接」通过后勾选「设为默认下载方式」。
+- 只有 magnet 链接会走 BitComet；ed2k 链接仍走 115 云下载（BitComet WebUI 不接受 ed2k）。下载记录里方式显示「BitComet」。
+- 已安装旧版油猴脚本的，请刷新页面后在「下载设置」里重新下载安装（脚本版本 v2.3）。
