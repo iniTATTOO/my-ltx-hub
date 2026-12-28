@@ -35,7 +35,9 @@ jasna-ltx/
 ├── js/
 │   └── app.js                  # 极速搜索、过滤、排序与下载联动引擎
 ├── data/
-│   └── movies.json             # 核心数据库（包含资源详情、评分、字幕与时间戳）
+│   ├── movies.json             # 全量源数据（包含资源详情、评分、字幕与时间戳）
+│   ├── movies-manifest.json    # 前端加载清单（元数据 / 评分统计 / 分片索引）
+│   └── chunks/                 # 前端数据分片（000.json … 每块 600 条）
 ├── scripts/
 │   └── sync.js                 # 全自动数据更新同步引擎
 ├── .github/
@@ -95,6 +97,13 @@ jasna-ltx/
 合并后共 **12,299 部**（已确认 10,645 / 待确认 1,654）。合并脚本为 `scripts/merge_extra_sources.py`，各来源的 commit、统计与校验值见 `data/merge-report.json`。
 
 > 说明：以上来源均为第三方公开仓库，仅供个人研究；作品的版权、链接有效性及所在地区法律法规请自行核实，请勿公开传播或用于商业用途。
+
+## ⚡ 前端渐进加载（数据分片）
+
+- `data/movies.json` 仍是全量源数据（脚本与 RSS 使用）；页面不再直接拉它。
+- 页面首次只加载 `data/movies-manifest.json`（元数据 + 评分统计 + 演员/分类计数）和 `data/chunks/000.json`（前 600 条），立即渲染；其余 20 块在后台按顺序拉取，边到边合并并更新列表，全部完成后写入 IndexedDB 作为完整缓存。下次访问直接从 IndexedDB 秒开，只读 manifest 校验 `total` / `updated_at`。
+- 新增/更新作品后运行 `python scripts/gen_chunks.py` 重新生成 `data/movies-manifest.json` 与 `data/chunks/`；`.github/workflows/sync.yml` 的「生成前端数据分片」步骤会在每次同步后自动执行并随数据一起提交。
+- 改动后由 Cloudflare Pages 自动部署；已打开的页面刷新后生效（首次需重新完整加载一遍以写入新缓存）。
 
 ## 📡 RSS 订阅（最新磁力）
 

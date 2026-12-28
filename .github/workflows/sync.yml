@@ -95,6 +95,9 @@ jobs:
           print('健康状态已更新:', new)
           PY
 
+      - name: 生成前端数据分片
+        run: python scripts/gen_chunks.py
+
       - name: 检查是否有变更
         id: verify
         run: |
