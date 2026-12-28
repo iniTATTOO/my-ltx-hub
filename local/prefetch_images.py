@@ -138,7 +138,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="LTX 本地版 · 全量图片预缓存")
     parser.add_argument("--kind", default="cover,avatar",
                         help="要缓存的类型：cover,avatar,shot；all = 三种都要（默认 cover,avatar）")
-    parser.add_argument("--workers", type=int, default=6, help="并发数（默认 6）")
+    parser.add_argument("--workers", type=int, default=12, help="并发数（默认 12）")
     parser.add_argument("--limit", type=int, default=0, help="只处理前 N 张（0 = 全部，试跑用）")
     parser.add_argument("--server", default=DEFAULT_SERVER, help=f"本地版地址（默认 {DEFAULT_SERVER}）")
     parser.add_argument("--timeout", type=int, default=45, help="单张超时秒数（默认 45）")
