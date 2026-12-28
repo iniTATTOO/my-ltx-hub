@@ -63,32 +63,42 @@ async function ltxLoadChunks(){
   if(!s||s.loading)return;
   s.loading=true;
   try{
-    while(s.next<s.man.chunks.length){
-      const c=s.man.chunks[s.next];
-      let j=null,lastErr=null;
-      for(let k=0;k<4;k++){
-        try{
-          const r=await fetch(c.u,{cache:'no-store'});
-          if(!r.ok)throw Error('HTTP '+r.status);
-          j=await r.json();
-          break;
-        }catch(err){lastErr=err;await new Promise(z=>setTimeout(z,700*(k+1)));}
+    if(!s.partMap){s.partMap={0:s.raw.slice()};s.queue=[];for(let i=1;i<s.man.chunks.length;i++)s.queue.push(i);}
+    while(s.queue.length){
+      const batch=s.queue.splice(0,4);
+      const res=await Promise.all(batch.map(async i=>{
+        const c=s.man.chunks[i];
+        for(let k=0;k<3;k++){
+          try{
+            const r=await fetch(c.u,{cache:'no-store'});
+            if(!r.ok)throw Error('HTTP '+r.status);
+            const j=await r.json();
+            return Array.isArray(j.items)?j.items:[];
+          }catch(err){await new Promise(z=>setTimeout(z,500*(k+1)));}
+        }
+        return null;
+      }));
+      let got=false,failed=false;
+      for(let n=0;n<batch.length;n++){
+        if(res[n]){s.partMap[batch[n]]=res[n];got=true;}else failed=true;
       }
-      if(!j)throw lastErr||Error('chunk failed');
-      const its=Array.isArray(j.items)?j.items:[];
-      ac=ac.concat(s.map(its));
-      s.raw=s.raw.concat(its);
-      s.next++;
-      ltxDataRev.value++;
-      await new Promise(z=>setTimeout(z,0));
+      if(got){
+        let all=[];for(let i=0;i<s.man.chunks.length;i++){const q=s.partMap[i];if(q)all=all.concat(s.map(q));}
+        ac=all;ltxDataRev.value++;
+      }
+      if(failed)throw Error('chunk batch failed');
     }
+    let miss=0;for(let i=0;i<s.man.chunks.length;i++)if(!s.partMap[i])miss++;
+    if(miss)throw Error('missing '+miss+' chunks');
+    let all=[];for(let i=0;i<s.man.chunks.length;i++)all=all.concat(s.partMap[i]);
+    s.raw=all;
     try{const full={...s.man,items:s.raw};delete full.__chunked;idbDel();idbPut(full);}catch(err){}
     ltxChunkState=null;
   }catch(err){
     s.loading=false;
     s.retries=(s.retries||0)+1;
     console.warn('ltx chunk load failed',err);
-    if(s.retries<=2)setTimeout(ltxLoadChunks,2500);
+    if(s.retries<=2){if(s.partMap){for(let i=1;i<s.man.chunks.length;i++)if(!s.partMap[i])s.queue.push(i);}setTimeout(ltxLoadChunks,2500);}
   }
 }
 async function gc(){
@@ -105,11 +115,13 @@ async function gc(){
     }).catch(()=>{});
     return local;
   }
-  const man=await __loadManifest();
+  const manP=__loadManifest();
+  const c0P=fetch('data/chunks/000.json',{cache:'no-store'}).catch(()=>null);
+  const man=await manP;
   if(man&&Array.isArray(man.chunks)&&man.chunks.length){
     try{
-      const r=await fetch(man.chunks[0].u,{cache:'no-store'});
-      if(r.ok){
+      const r=await c0P;
+      if(r&&r.ok){
         const j=await r.json();
         const its=Array.isArray(j.items)?j.items:[];
         if(its.length)return {...man,items:its,__chunked:true};
