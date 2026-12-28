@@ -355,6 +355,7 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
     });
     document.getElementById('shown').textContent=shown;
   }
+  window.__v2state=state; window.__v2apply=apply;
   window.v2search=function(v){state.q=v.trim();apply();};
   function seg(el,key,val){ state[key]=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply(); }
   window.v2seg=function(el,val){state.status=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
@@ -385,5 +386,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 })();
 </script>
 
+<script src="/v2.js" defer></script>
 </body>
 </html>
