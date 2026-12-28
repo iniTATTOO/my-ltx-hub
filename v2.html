@@ -346,6 +346,8 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
     let shown=0;
     let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
     let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
+    let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
+    let hd=new Set(); if(P.hideDownloaded){ try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') hd.add(r.code); }); }catch(e){} }
     document.querySelectorAll('.v2card').forEach(el=>{
       let ok=true;
       if(state.q){ let s=el.dataset.search; for(const w of state.q.toLowerCase().split(/\s+/)){ if(w && !s.includes(w)){ok=false;break;} } }
@@ -355,6 +357,8 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
       if(ok && state.period!=='all'){ let since=Date.now()-(state.period==='day'?86400000:state.period==='week'?604800000:2592000000); if((+el.dataset.added||0)<since) ok=false; }
       if(ok && state.view==='fav' && !favs.has(el.dataset.code)) ok=false;
       if(ok && state.view==='want' && !wants.has(el.dataset.code)) ok=false;
+      if(ok && state.view!=='fav' && P.hideFavorites && favs.has(el.dataset.code)) ok=false;
+      if(ok && state.view!=='want' && P.hideDownloaded && hd.has(el.dataset.code)) ok=false;
       el.style.display=ok?'':'none'; if(ok) shown++;
     });
     document.getElementById('shown').textContent=shown;
@@ -392,6 +396,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 })();
 </script>
 
-<script src="/v2.js?v=13" defer></script>
+<script src="/v2.js?v=14" defer></script>
 </body>
 </html>

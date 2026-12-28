@@ -66,7 +66,7 @@
       if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。完整功能（下载设置、下载记录、想看、字幕、筛选、详情）请回 <a href="/">旧版首页</a>。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
-      if (window.v2applyPrefs) window.v2applyPrefs();
+      if (window.v2applyPrefs) { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
     } catch (e) {
       var note = document.querySelector('.v2note');
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
@@ -175,7 +175,7 @@
     if (old) { old.remove(); return; }
     var f = document.createElement('iframe');
     f.id = 'v2prefsFrame';
-    f.src = '/v2prefs.html?embed=1&v=5';
+    f.src = '/v2prefs.html?embed=1&v=6';
     f.title = '外观与偏好';
     f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:calc(100vh - 84px);border:0;background:#0f1013;z-index:9000';
     var ov = document.createElement('div');
@@ -215,7 +215,7 @@
   };
   window.addEventListener('message', function (e) {
     if (!e.data || typeof e.data !== 'object') return;
-    if (e.data.type === 'v2prefs') { window.v2applyPrefs(); }
+    if (e.data.type === 'v2prefs') { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
     else if (e.data.type === 'v2prefs-nav') { location.href = '/'; }
   });
   if (document.querySelector('.v2card')) window.v2applyPrefs();
