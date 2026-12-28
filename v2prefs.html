@@ -9,7 +9,7 @@
 
 
 html,body{margin:0;padding:0;min-height:100vh;background:#0f1013;color:#e8e8ec}
-body.embed{background:transparent!important;overflow:hidden}
+html.embed,body.embed{background:transparent!important;overflow:hidden}
 body.embed .prefs.prefs-menu{position:fixed!important;top:58px!important;right:24px!important;width:0!important;height:0!important;z-index:100000!important;display:block!important}
 body.embed .prefs.prefs-menu>.trigger{display:none!important}
 body.embed .prefs.prefs-menu>.panel{position:absolute!important;top:0!important;right:0!important}
@@ -26,7 +26,7 @@ body::-webkit-scrollbar{width:0;height:0}
 <script>
 (function(){
   var embed=location.search.indexOf('embed')>=0;
-  if(embed){document.body.classList.add('embed');}
+  if(embed){document.documentElement.classList.add('embed');document.body.classList.add('embed');}
   var scrim=document.querySelector('.prefs .prefs-scrim');
   if(scrim) scrim.addEventListener('click',function(){ if(embed) parent.postMessage('v2prefs-close','*'); });
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&embed) parent.postMessage('v2prefs-close','*'); });
