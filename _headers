@@ -17,4 +17,5 @@
 
 # Service Worker 脚本不要被长缓存（每次更新都要检查）
 /sw.js
+  ! Cache-Control
   Cache-Control: no-cache
