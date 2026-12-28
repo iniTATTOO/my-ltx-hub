@@ -23,6 +23,10 @@
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
     var sz = sizeStr(it.size);
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
+    var sub = it.subtitle ? '<a class="v2sub" href="' + esc(it.subtitle) + '" target="_blank" rel="noopener" title="下载中文字幕" onclick="event.stopPropagation()">字</a>' : '';
+    var added = Number(it.added_at) || 0;
+    var extra = '<span class="v2added" data-ts="' + added + '"></span>';
+    if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
     var act;
     if (link) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
@@ -40,7 +44,7 @@
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
       '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
-      '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
+      sub + '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) + extra +
       '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
   (async function () {
@@ -195,6 +199,11 @@
 /* v2 preferences: read v2.prefs and apply the parts that affect card rendering */
 (function () {
   var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
+  try {
+    var stx = document.createElement('style'); stx.id = 'v2prefs-style';
+    stx.textContent = '.v2added{font-size:11px;color:#8f8f99;margin-left:6px}.v2dlink{font-size:12px;margin-left:6px}.v2dlink a{color:#9aa0ad;text-decoration:none}.v2dlink a:hover{color:#ff5c7a}.v2sub{position:absolute;top:34px;left:8px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,92,122,.92);color:#fff;font-size:12px;font-weight:700;text-decoration:none}';
+    document.head.appendChild(stx);
+  } catch (e) {}
   window.v2readPrefs = function () {
     var P = {}; for (var k in DEF) P[k] = DEF[k];
     try { var s = JSON.parse(localStorage.getItem('v2.prefs') || '{}'); for (var k2 in s) if (k2 in P) P[k2] = s[k2]; } catch (e) {}
@@ -207,6 +216,27 @@
       document.documentElement.setAttribute('data-theme', th === 'light' ? 'light' : 'dark');
     } catch (e) {}
     var cards = document.querySelectorAll('.v2card');
+    var now = Date.now();
+    var addedOn = !!P.addedTime, linksOn = !!P.detailLinks, subOn = !!P.subtitleBadge;
+    var as = document.querySelectorAll('.v2added');
+    for (var ai = 0; ai < as.length; ai++) {
+      var ae = as[ai];
+      if (!addedOn) { ae.style.display = 'none'; continue; }
+      ae.style.display = '';
+      if (!ae.textContent) {
+        var ts = +ae.getAttribute('data-ts') || 0, ag = '';
+        if (ts) {
+          var sec = Math.max(0, (now - ts) / 1000);
+          if (sec < 3600) ag = Math.max(1, Math.round(sec / 60)) + ' 分钟前';
+          else if (sec < 86400) ag = Math.round(sec / 3600) + ' 小时前';
+          else if (sec < 2592000) ag = Math.round(sec / 86400) + ' 天前';
+          else { var dt = new Date(ts); ag = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); }
+        }
+        ae.textContent = ag ? '入库 ' + ag : '';
+      }
+    }
+    var dl = document.querySelectorAll('.v2dlink'); for (var di = 0; di < dl.length; di++) dl[di].style.display = linksOn ? '' : 'none';
+    var sb = document.querySelectorAll('.v2sub'); for (var si = 0; si < sb.length; si++) sb[si].style.display = subOn ? '' : 'none';
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i]; var h = c.querySelector('.ssr-title');
       if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; if (h.textContent !== t) h.textContent = t; }

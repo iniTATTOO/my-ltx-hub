@@ -372,7 +372,7 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
   window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); document.querySelectorAll('.v2tn[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast((state.view==='fav'?'我的收藏':'我的期待')+'：'+n+' 部'); };
   window.filterActor=function(a){ state.actor=a.dataset.actor||''; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); a.classList.add('on'); apply(); return false; };
   window.v2resetActor=function(){state.actor='';document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on'));document.querySelector('.ssr-actor-row.sep').classList.add('on'); apply(); return false;};
-  window.copyLink=async function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; if(!link) return; try{ await navigator.clipboard.writeText(link); toast('已复制 '+card.dataset.code+' 的'+card.dataset.lt+'链接'); }catch(e){ window.prompt('复制失败，请手动复制：', link); } };
+  window.copyLink=async function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; if(!link) return; try{ let __p=window.v2readPrefs?window.v2readPrefs():{}; if(__p.shortEd2k && card.dataset.lt==='ed2k' && link.indexOf('ed2k://|file|')===0){ let __a=link.split('|'); let __nm=__a[2]||''; let __m=__nm.match(/\.[A-Za-z0-9]{2,5}$/); __a[2]=card.dataset.code+(__m?__m[0]:''); link=__a.join('|'); } }catch(e){} try{ await navigator.clipboard.writeText(link); toast('已复制 '+card.dataset.code+' 的'+card.dataset.lt+'链接'); }catch(e){ window.prompt('复制失败，请手动复制：', link); } };
   function dldefault(){ try{ let s=JSON.parse(localStorage.getItem('ltx.download')||'{}'); if(s && s.method) return s; }catch(e){} return {method:'115',dir115:'',aria2:{rpc:'http://localhost:6800/jsonrpc',secret:'',dir:''},qbit:{url:'http://localhost:8080',username:'admin',password:'',dir:'',category:''},bitcomet:{url:'http://127.0.0.1:8080',username:'admin',password:'',dir:''}}; }
   let pending=null;
   document.addEventListener('ltx115:result',function(e){ try{ let d=JSON.parse(e.detail); if(pending && d.id===pending.id){ pending.resolve(d); pending=null; } }catch(err){} });
@@ -396,6 +396,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 })();
 </script>
 
-<script src="/v2.js?v=14" defer></script>
+<script src="/v2.js?v=15" defer></script>
 </body>
 </html>
