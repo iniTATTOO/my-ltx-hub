@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const VERSION = 'ltx-shell-2026-12-28-v3';
+const VERSION = 'ltx-shell-2026-12-28-v4';
 const SHELL = '/';
 const ASSETS = ['/xd_plus.js?v=1', '/xd_plus.css?v=1'];
 const ASSET_RE = /^\/xd_plus\.(?:js|css)$/;
@@ -97,7 +97,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/sw.js') return;
   if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/data/') === 0) return;
   // 预览页 /v2 必须实时取最新 HTML，不能被离线壳用 ignoreSearch 匹配到旧缓存。
-  if (url.pathname === '/v2' || url.pathname === '/v2.html') return;
+  if (url.pathname === '/v2' || url.pathname === '/v2.html' || url.pathname === '/v2playlist' || url.pathname === '/v2playlist.html') return;
   if (request.mode === 'navigate') { event.respondWith(handleNavigation(request)); return; }
   if (ASSET_RE.test(url.pathname)) { event.respondWith(handleAsset(request)); return; }
 });
