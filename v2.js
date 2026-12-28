@@ -53,7 +53,6 @@
         var cj = await cr.json();
         if (cj && cj.items) arr = arr.concat(cj.items);
       }
-      arr.sort(function (a, b) { return (b.score || 0) - (a.score || 0) || (b.votes || 0) - (a.votes || 0); });
       var grid = document.getElementById('grid');
       if (!grid) return;
       grid.innerHTML = arr.map(cardHtml).join('');
