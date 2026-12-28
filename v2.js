@@ -215,6 +215,7 @@
       var th = P.theme === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : P.theme;
       document.documentElement.setAttribute('data-theme', th === 'light' ? 'light' : 'dark');
       document.documentElement.setAttribute('data-cover', P.cover === 'landscape' ? 'landscape' : 'portrait');
+      document.documentElement.setAttribute('data-pure', P.pureCover ? '1' : '0');
     } catch (e) {}
     var cards = document.querySelectorAll('.v2card');
     var now = Date.now();

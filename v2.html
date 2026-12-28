@@ -125,6 +125,17 @@ html[data-theme="light"] .v2btn.abtn{color:#d63352;background:#fff0f3;border-col
 html[data-theme="light"] .v2tag{color:#666;border-color:#cfd3da}
 html[data-theme="light"] .v2note{color:#666}
 html[data-theme="light"] .v2side-filter::placeholder{color:#999}
+/* pure cover: hide number / badges / actions until hover; score stays */
+html[data-pure="1"] .ssr-card:not(:hover) .ssr-code,
+html[data-pure="1"] .ssr-card:not(:hover) .v2heart,
+html[data-pure="1"] .ssr-card:not(:hover) .v2sub,
+html[data-pure="1"] .ssr-card:not(:hover) .v2extra,
+html[data-pure="1"] .ssr-card:not(:hover) .ssr-acts{opacity:0;visibility:hidden}
+html[data-pure="1"] .ssr-card .ssr-code,
+html[data-pure="1"] .ssr-card .v2heart,
+html[data-pure="1"] .ssr-card .v2sub,
+html[data-pure="1"] .ssr-card .v2extra,
+html[data-pure="1"] .ssr-card .ssr-acts{transition:opacity .15s}
 .v2pager{display:none;align-items:center;justify-content:center;gap:8px;margin:18px 0 10px;color:#9aa0aa;font-size:12px;flex-wrap:wrap}
 .v2pager.on{display:flex}
 .v2pager button{height:32px;padding:0 12px;border-radius:9px;border:1px solid #2a2c34;background:#17181d;color:#e8e8ec;font-size:12px;cursor:pointer}
@@ -444,6 +455,6 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 })();
 </script>
 
-<script src="/v2.js?v=19" defer></script>
+<script src="/v2.js?v=20" defer></script>
 </body>
 </html>
