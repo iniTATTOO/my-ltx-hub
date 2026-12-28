@@ -141,7 +141,7 @@
       '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
       '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +
-      '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
+      '<a class="v2tn v2tn-round" href="/" title="完整设置 / 旧版首页">' + gear + '</a>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
       '<a class="v2tn v2tn-round" href="/" title="我的（前往完整版）">' + user + '</a>';
     head.appendChild(nav);
