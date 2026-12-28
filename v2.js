@@ -37,6 +37,7 @@
       '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
+      '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
       '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
       '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
@@ -56,6 +57,7 @@
       var grid = document.getElementById('grid');
       if (!grid) return;
       grid.innerHTML = arr.map(cardHtml).join('');
+      if (window.v2syncFav) window.v2syncFav();
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
@@ -67,6 +69,30 @@
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
     }
   })();
+  window.v2syncFav = function () {
+    var f = new Set();
+    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) f = new Set(a); } catch (e) {}
+    document.querySelectorAll('.v2card').forEach(function (c) {
+      var b = c.querySelector('.v2heart');
+      if (!b) return;
+      var on = f.has(c.dataset.code);
+      b.classList.toggle('on', on);
+      b.textContent = on ? '♥' : '♡';
+      b.title = on ? '取消收藏' : '加入收藏';
+      b.setAttribute('aria-label', (on ? '取消收藏: ' : '加入收藏: ') + c.dataset.code);
+    });
+  };
+  window.v2fav = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn.closest('.v2card');
+    if (!card) return;
+    var f = new Set();
+    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) f = new Set(a); } catch (e) {}
+    if (f.has(card.dataset.code)) f.delete(card.dataset.code); else f.add(card.dataset.code);
+    localStorage.setItem('v2.favs', JSON.stringify(Array.from(f)));
+    window.v2syncFav();
+    if (window.__v2apply) window.__v2apply();
+  };
 })();
 
 /* v2 top chrome: mirror the hydrated original header icon nav; links go to the full app. */
@@ -75,6 +101,12 @@
     '.v2topnav{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:nowrap}',
     '.v2tn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;box-sizing:border-box}',
     '.v2tn:hover{border-color:#3a3d4a;color:#fff}',
+    '.v2tn.on{border-color:#ff5c7a;color:#ff5c7a;background:rgba(255,92,122,.12)}',
+    'button.v2tn{font-family:inherit;cursor:pointer}',
+    '.v2card{position:relative}',
+    '.v2heart{position:absolute;top:8px;right:8px;z-index:3;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid rgba(255,255,255,.16);border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:16px;line-height:1;cursor:pointer}',
+    '.v2heart:hover{border-color:#ff5c7a;color:#ff8da2}',
+    '.v2heart.on{color:#ff5c7a;border-color:#ff5c7a}',
     '.v2tn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}',
     '.v2tn.v2tn-round{width:38px;padding:0;justify-content:center}',
     '.v2tn.v2tn-pink{color:#ff6b86;border-color:#5a2a35}',
@@ -102,8 +134,8 @@
     var globe = S('<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>');
     var user = S('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
     nav.innerHTML =
-      '<a class="v2tn" href="/" title="收藏（前往完整版）">' + heart + '<span>收藏</span></a>' +
-      '<a class="v2tn" href="/" title="期待（前往完整版）">' + bell + '<span>期待</span></a>' +
+      '<button class="v2tn" type="button" data-view="fav" onclick="v2view(this)" title="我的收藏">' + heart + '<span>收藏</span></button>' +
+      '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/" title="片单（前往完整版）">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
       '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +

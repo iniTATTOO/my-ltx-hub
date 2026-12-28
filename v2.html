@@ -341,9 +341,11 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 (function(){
   let toastTimer=0;
   function toast(m){ let t=document.getElementById('v2toast'); if(!t){t=document.createElement('div');t.id='v2toast';t.className='v2toast';document.body.appendChild(t);} t.textContent=m; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2600); }
-  let state={q:'',status:'all',actor:'',period:'all'};
+  let state={q:'',status:'all',actor:'',period:'all',view:''};
   function apply(){
     let shown=0;
+    let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
+    let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
     document.querySelectorAll('.v2card').forEach(el=>{
       let ok=true;
       if(state.q){ let s=el.dataset.search; for(const w of state.q.toLowerCase().split(/\s+/)){ if(w && !s.includes(w)){ok=false;break;} } }
@@ -351,15 +353,19 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
       if(ok && state.status==='pending' && el.dataset.pending==='0') ok=false;
       if(ok && state.actor && !el.dataset.actors.includes(state.actor)) ok=false;
       if(ok && state.period!=='all'){ let since=Date.now()-(state.period==='day'?86400000:state.period==='week'?604800000:2592000000); if((+el.dataset.added||0)<since) ok=false; }
+      if(ok && state.view==='fav' && !favs.has(el.dataset.code)) ok=false;
+      if(ok && state.view==='want' && !wants.has(el.dataset.code)) ok=false;
       el.style.display=ok?'':'none'; if(ok) shown++;
     });
     document.getElementById('shown').textContent=shown;
+    return shown;
   }
   window.__v2state=state; window.__v2apply=apply;
   window.v2search=function(v){state.q=v.trim();apply();};
   function seg(el,key,val){ state[key]=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply(); }
   window.v2seg=function(el,val){state.status=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
   window.v2period=function(el,val){state.period=val; document.querySelectorAll('.ssr-score-win').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
+  window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); document.querySelectorAll('.v2tn[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast((state.view==='fav'?'我的收藏':'我的期待')+'：'+n+' 部'); };
   window.filterActor=function(a){ state.actor=a.dataset.actor||''; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); a.classList.add('on'); apply(); return false; };
   window.v2resetActor=function(){state.actor='';document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on'));document.querySelector('.ssr-actor-row.sep').classList.add('on'); apply(); return false;};
   window.copyLink=async function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; if(!link) return; try{ await navigator.clipboard.writeText(link); toast('已复制 '+card.dataset.code+' 的'+card.dataset.lt+'链接'); }catch(e){ window.prompt('复制失败，请手动复制：', link); } };
@@ -386,6 +392,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 })();
 </script>
 
-<script src="/v2.js?v=2" defer></script>
+<script src="/v2.js?v=3" defer></script>
 </body>
 </html>
