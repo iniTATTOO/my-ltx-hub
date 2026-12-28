@@ -125,6 +125,14 @@ html[data-theme="light"] .v2btn.abtn{color:#d63352;background:#fff0f3;border-col
 html[data-theme="light"] .v2tag{color:#666;border-color:#cfd3da}
 html[data-theme="light"] .v2note{color:#666}
 html[data-theme="light"] .v2side-filter::placeholder{color:#999}
+.v2pager{display:none;align-items:center;justify-content:center;gap:8px;margin:18px 0 10px;color:#9aa0aa;font-size:12px;flex-wrap:wrap}
+.v2pager.on{display:flex}
+.v2pager button{height:32px;padding:0 12px;border-radius:9px;border:1px solid #2a2c34;background:#17181d;color:#e8e8ec;font-size:12px;cursor:pointer}
+.v2pager button:disabled{opacity:.4;cursor:default}
+.v2pager .cur{color:#ff8095;font-weight:700}
+html[data-theme="light"] .v2pager{color:#666}
+html[data-theme="light"] .v2pager button{background:#fff;color:#333;border-color:#d9dce3}
+html[data-theme="light"] .v2pager .cur{color:#e23f58}
 @media(max-width:900px){.v2search{display:none}.v2sort select{display:none}}
 </style>
 
@@ -351,13 +359,13 @@ html[data-theme="light"] .v2side-filter::placeholder{color:#999}
 (function(){
   let toastTimer=0;
   function toast(m){ let t=document.getElementById('v2toast'); if(!t){t=document.createElement('div');t.id='v2toast';t.className='v2toast';document.body.appendChild(t);} t.textContent=m; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2600); }
-  let state={q:'',status:'all',actor:'',period:'all',view:''};
+  let state={q:'',status:'all',actor:'',period:'all',view:'',page:1};
   function apply(){
-    let shown=0;
     let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
     let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
     let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
     let hd=new Set(); if(P.hideDownloaded){ try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') hd.add(r.code); }); }catch(e){} }
+    let matched=[];
     document.querySelectorAll('.v2card').forEach(el=>{
       let ok=true;
       if(state.q){ let s=el.dataset.search; for(const w of state.q.toLowerCase().split(/\s+/)){ if(w && !s.includes(w)){ok=false;break;} } }
@@ -369,19 +377,40 @@ html[data-theme="light"] .v2side-filter::placeholder{color:#999}
       if(ok && state.view==='want' && !wants.has(el.dataset.code)) ok=false;
       if(ok && state.view!=='fav' && P.hideFavorites && favs.has(el.dataset.code)) ok=false;
       if(ok && state.view!=='want' && P.hideDownloaded && hd.has(el.dataset.code)) ok=false;
-      el.style.display=ok?'':'none'; if(ok) shown++;
+      if(ok) matched.push(el);
     });
-    document.getElementById('shown').textContent=shown;
-    return shown;
+    let total=matched.length;
+    let per=(P.layout==='paged')?60:0;
+    let pages=per?Math.max(1,Math.ceil(total/per)):1;
+    if(per){ state.page=Math.min(Math.max(1,state.page|0),pages); } else state.page=1;
+    let start=per?(state.page-1)*per:0, end=per?Math.min(total,start+per):total;
+    document.querySelectorAll('.v2card').forEach(el=>{ el.style.display='none'; });
+    for(let i=start;i<end;i++) matched[i].style.display='';
+    document.getElementById('shown').textContent=total;
+    let pg=document.getElementById('v2pager');
+    if(!pg){ pg=document.createElement('div'); pg.id='v2pager'; pg.className='v2pager'; let g=document.getElementById('grid'); if(g) g.parentNode.insertBefore(pg,g.nextSibling); else document.body.appendChild(pg); }
+    if(!per){ pg.className='v2pager'; pg.innerHTML=''; }
+    else {
+      pg.className='v2pager on';
+      let h='';
+      h+='<button type="button" onclick="v2page(1)"'+(state.page<=1?' disabled':'')+'>首页</button>';
+      h+='<button type="button" onclick="v2page('+(state.page-1)+')"'+(state.page<=1?' disabled':'')+'>上一页</button>';
+      h+='<span class="cur">第 '+state.page+' / '+pages+' 页</span>';
+      h+='<button type="button" onclick="v2page('+(state.page+1)+')"'+(state.page>=pages?' disabled':'')+'>下一页</button>';
+      h+='<button type="button" onclick="v2page('+pages+')"'+(state.page>=pages?' disabled':'')+'>末页</button>';
+      h+='<span>共 '+total+' 条 · 每页 '+per+' 条</span>';
+      pg.innerHTML=h;
+    }
+    return total;
   }
   window.__v2state=state; window.__v2apply=apply;
-  window.v2search=function(v){state.q=v.trim();apply();};
-  function seg(el,key,val){ state[key]=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply(); }
-  window.v2seg=function(el,val){state.status=val; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
-  window.v2period=function(el,val){state.period=val; document.querySelectorAll('.ssr-score-win').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
-  window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); document.querySelectorAll('.v2tn[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast((state.view==='fav'?'我的收藏':'我的期待')+'：'+n+' 部'); };
-  window.filterActor=function(a){ state.actor=a.dataset.actor||''; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); a.classList.add('on'); apply(); return false; };
-  window.v2resetActor=function(){state.actor='';document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on'));document.querySelector('.ssr-actor-row.sep').classList.add('on'); apply(); return false;};
+  window.v2page=function(n){ state.page=n; apply(); try{ window.scrollTo(0,0); }catch(e){} };
+  window.v2search=function(v){state.q=v.trim();state.page=1;apply();};
+  window.v2seg=function(el,val){state.status=val; state.page=1; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
+  window.v2period=function(el,val){state.period=val; state.page=1; document.querySelectorAll('.ssr-score-win').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
+  window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); state.page=1; document.querySelectorAll('.v2tn[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast((state.view==='fav'?'我的收藏':'我的期待')+'：'+n+' 部'); };
+  window.filterActor=function(a){ state.actor=a.dataset.actor||''; state.page=1; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); a.classList.add('on'); apply(); return false; };
+  window.v2resetActor=function(){state.actor='';state.page=1;document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on'));document.querySelector('.ssr-actor-row.sep').classList.add('on'); apply(); return false;};
   window.copyLink=async function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; if(!link) return; try{ let __p=window.v2readPrefs?window.v2readPrefs():{}; if(__p.shortEd2k && card.dataset.lt==='ed2k' && link.indexOf('ed2k://|file|')===0){ let __a=link.split('|'); let __nm=__a[2]||''; let __m=__nm.match(/\.[A-Za-z0-9]{2,5}$/); __a[2]=card.dataset.code+(__m?__m[0]:''); link=__a.join('|'); } }catch(e){} try{ await navigator.clipboard.writeText(link); toast('已复制 '+card.dataset.code+' 的'+card.dataset.lt+'链接'); }catch(e){ window.prompt('复制失败，请手动复制：', link); } };
   function dldefault(){ try{ let s=JSON.parse(localStorage.getItem('ltx.download')||'{}'); if(s && s.method) return s; }catch(e){} return {method:'115',dir115:'',aria2:{rpc:'http://localhost:6800/jsonrpc',secret:'',dir:''},qbit:{url:'http://localhost:8080',username:'admin',password:'',dir:'',category:''},bitcomet:{url:'http://127.0.0.1:8080',username:'admin',password:'',dir:''}}; }
   let pending=null;

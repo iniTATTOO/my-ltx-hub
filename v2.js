@@ -312,6 +312,7 @@
     var frag = document.createDocumentFragment();
     cards.forEach(function (c) { frag.appendChild(c); });
     grid.appendChild(frag);
+    if (window.__v2state) window.__v2state.page = 1;
     if (window.__v2apply) window.__v2apply();
     if (window.toast && (mode === 'score' || mode === 'hot' || mode === 'random')) toast(({ score: '评分', hot: '热门', random: '随机' }[mode] || '排序') + '：已重新排序');
   };
