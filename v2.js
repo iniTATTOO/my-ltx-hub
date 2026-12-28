@@ -68,3 +68,66 @@
     }
   })();
 })();
+
+/* v2 top chrome: mirror the hydrated original header icon nav; links go to the full app. */
+(function () {
+  var css = [
+    '.v2topnav{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:nowrap}',
+    '.v2tn{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap;box-sizing:border-box}',
+    '.v2tn:hover{border-color:#3a3d4a;color:#fff}',
+    '.v2tn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}',
+    '.v2tn.v2tn-round{width:38px;padding:0;justify-content:center}',
+    '.v2tn.v2tn-pink{color:#ff6b86;border-color:#5a2a35}',
+    '.v2tn.v2tn-static{cursor:default}',
+    '.v2tn b{font-weight:400;opacity:.75;margin-left:-2px}',
+    '.v2side-filter{width:100%;height:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:inherit;font:inherit;padding:0 12px}',
+    '.v2side-filter::placeholder{color:#777}',
+    '@media(max-width:1180px){.v2tn span{display:none}.v2tn{padding:0 10px}.v2tn.v2tn-static span{display:none}}'
+  ].join('\n');
+  var st = document.createElement('style');
+  st.textContent = css;
+  document.head.appendChild(st);
+  var head = document.querySelector('.ssr-head');
+  if (head) {
+    head.querySelectorAll('.ssr-nav-pill').forEach(function (x) { x.remove(); });
+    var nav = document.createElement('div');
+    nav.className = 'v2topnav';
+    var S = function (inner) { return '<svg viewBox="0 0 24 24">' + inner + '</svg>'; };
+    var heart = S('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21.2l7.8-7.8 1.1-1.1a5.5 5.5 0 0 0 0-7.7z"/>');
+    var bell = S('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>');
+    var list = S('<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>');
+    var plus = S('<path d="M12 5v14M5 12h14"/>');
+    var mega = S('<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>');
+    var gear = S('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>');
+    var globe = S('<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>');
+    var user = S('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
+    nav.innerHTML =
+      '<a class="v2tn" href="/" title="收藏（前往完整版）">' + heart + '<span>收藏</span></a>' +
+      '<a class="v2tn" href="/" title="期待（前往完整版）">' + bell + '<span>期待</span></a>' +
+      '<a class="v2tn" href="/" title="片单（前往完整版）">' + list + '<span>片单</span></a>' +
+      '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
+      '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +
+      '<a class="v2tn v2tn-round" href="/" title="完整设置 / 旧版首页">' + gear + '</a>' +
+      '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
+      '<a class="v2tn v2tn-round" href="/" title="我的（前往完整版）">' + user + '</a>';
+    head.appendChild(nav);
+  }
+  var side = document.querySelector('.ssr-side-input');
+  if (side && !side.querySelector('input')) {
+    var inp = document.createElement('input');
+    inp.type = 'search';
+    inp.className = 'v2side-filter';
+    inp.placeholder = '筛选女优…';
+    inp.setAttribute('aria-label', '筛选女优');
+    inp.addEventListener('input', function () {
+      var q = inp.value.trim().toLowerCase();
+      document.querySelectorAll('.ssr-actor-row').forEach(function (a) {
+        if (a.classList.contains('sep')) return;
+        var n = (a.dataset.actor || a.textContent || '').toLowerCase();
+        a.style.display = (!q || n.indexOf(q) >= 0) ? '' : 'none';
+      });
+    });
+    side.appendChild(inp);
+    side.removeAttribute('aria-hidden');
+  }
+})();
