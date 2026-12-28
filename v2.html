@@ -115,6 +115,16 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 .v2note{max-width:auto;margin:14px 0 0;color:#8c8f9a;font-size:12px;line-height:1.7}
 .v2note a{color:#ff8095}
 .v2toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#22242d;border:1px solid #3a3d4a;color:#e8e8ec;padding:10px 18px;border-radius:12px;z-index:99;font-size:13px;box-shadow:0 10px 30px #0009}
+/* light theme overrides for custom controls */
+html[data-theme="light"] .v2tn,html[data-theme="light"] .v2qq,html[data-theme="light"] .v2btn{background:#fff;color:#333;border-color:#d9dce3}
+html[data-theme="light"] .v2tn:hover,html[data-theme="light"] .v2qq:hover,html[data-theme="light"] .v2btn:hover{border-color:#9aa0aa;color:#111}
+html[data-theme="light"] .v2tn.on,html[data-theme="light"] .v2qq.on{color:#e23f58;border-color:#f08c9e;background:#ffe9ed}
+html[data-theme="light"] .v2tn.v2tn-pink{color:#d63352;border-color:#f1a8b5}
+html[data-theme="light"] .v2search input,html[data-theme="light"] .v2sort select{background:#fff;color:#222;border-color:#d9dce3}
+html[data-theme="light"] .v2btn.abtn{color:#d63352;background:#fff0f3;border-color:#f2b5c0}
+html[data-theme="light"] .v2tag{color:#666;border-color:#cfd3da}
+html[data-theme="light"] .v2note{color:#666}
+html[data-theme="light"] .v2side-filter::placeholder{color:#999}
 @media(max-width:900px){.v2search{display:none}.v2sort select{display:none}}
 </style>
 
