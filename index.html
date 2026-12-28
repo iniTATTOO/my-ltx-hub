@@ -85,6 +85,7 @@ async function ltxLoadChunks(){
       if(got){
         let all=[];for(let i=0;i<s.man.chunks.length;i++){const q=s.partMap[i];if(q)all=all.concat(s.map(q));}
         ac=all;ltxDataRev.value++;
+        if(window.__LTX_DATA)window.__LTX_DATA.items=all;
       }
       if(failed)throw Error('chunk batch failed');
     }
@@ -92,7 +93,8 @@ async function ltxLoadChunks(){
     if(miss)throw Error('missing '+miss+' chunks');
     let all=[];for(let i=0;i<s.man.chunks.length;i++)all=all.concat(s.partMap[i]);
     s.raw=all;
-    try{const full={...s.man,items:s.raw};delete full.__chunked;idbDel();idbPut(full);}catch(err){}
+    if(window.__LTX_DATA){window.__LTX_DATA.items=ac;window.__LTX_DATA.complete=true;}
+    try{const full={...s.man,items:s.raw};delete full.__chunked;await ltxIdbPut(full);}catch(err){}
     ltxChunkState=null;
   }catch(err){
     s.loading=false;
@@ -101,17 +103,72 @@ async function ltxLoadChunks(){
     if(s.retries<=2){if(s.partMap){for(let i=1;i<s.man.chunks.length;i++)if(!s.partMap[i])s.queue.push(i);}setTimeout(ltxLoadChunks,2500);}
   }
 }
+let ltxUpdating=false;
+function ltxIdbPut(e){return new Promise(resolve=>{try{let q=indexedDB.open('jasna_db',1);q.onupgradeneeded=()=>{try{q.result.createObjectStore('cache')}catch(err){}};q.onsuccess=()=>{try{let tx=q.result.transaction('cache','readwrite');tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);tx.objectStore('cache').put(e,'live_movies')}catch(err){resolve(false)}};q.onerror=()=>resolve(false)}catch(err){resolve(false)}})}
+async function ltxFetchAllChunks(man){
+  const parts=new Array(man.chunks.length);
+  let next=0;
+  async function worker(){
+    while(true){
+      const i=next++;
+      if(i>=man.chunks.length)return true;
+      const c=man.chunks[i];
+      let ok=null;
+      for(let k=0;k<4;k++){
+        try{
+          const r=await fetch(c.u,{cache:'no-store'});
+          if(!r.ok)throw Error('HTTP '+r.status);
+          const j=await r.json();
+          if(!Array.isArray(j.items))throw Error('bad chunk');
+          ok=j.items;
+          break;
+        }catch(err){await new Promise(z=>setTimeout(z,600*(k+1)));}
+      }
+      if(!ok)return false;
+      parts[i]=ok;
+    }
+  }
+  const rs=await Promise.all([worker(),worker(),worker(),worker()]);
+  if(rs.indexOf(false)>=0)return null;
+  let items=[];
+  for(let i=0;i<parts.length;i++){if(!parts[i])return null;items=items.concat(parts[i]);}
+  if(items.length!==man.total)return null;
+  return {...man,items};
+}
+async function ltxTryCacheUpdate(man){
+  if(ltxUpdating||!man||!Array.isArray(man.chunks)||!man.chunks.length)return;
+  ltxUpdating=true;
+  let cur=man;
+  let warned=false;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const full=await ltxFetchAllChunks(cur);
+      if(!full)throw Error('chunks incomplete');
+      const latest=await __loadManifest();
+      if(latest&&(latest.updated_at!==full.updated_at||latest.total!==full.total)){cur=latest;continue;}
+      try{localStorage.removeItem('jasna_live_movies');}catch(err){}
+      const saved=await ltxIdbPut(full);
+      if(!saved)throw Error('idb put failed');
+      location.reload();
+      return;
+    }catch(err){
+      console.warn('ltx background cache update failed',err);
+      if(!warned){warned=true;try{Yc('发现新数据，但后台下载失败，先继续用本地缓存；稍后会再试',5000);}catch(e){}}
+      await new Promise(z=>setTimeout(z,4000*(attempt+1)));
+      const m=await __loadManifest();
+      if(m)cur=m;
+    }
+  }
+  ltxUpdating=false;
+  setTimeout(()=>{if(!ltxUpdating)ltxTryCacheUpdate(cur);},30000);
+}
 async function gc(){
   let local=null;
   try{let raw=localStorage.getItem('jasna_live_movies');if(raw)local=JSON.parse(raw);}catch(err){}
   if(!local)local=await idbGet();
   if(local&&Array.isArray(local.items)&&local.items.length>0){
     __loadManifest().then(man=>{
-      if(man&&(man.total!==local.items.length||man.updated_at!==local.updated_at)){
-        try{localStorage.removeItem('jasna_live_movies');}catch(err){}
-        idbDel();
-        setTimeout(()=>location.reload(),600);
-      }
+      if(man&&(man.total!==local.items.length||man.updated_at!==local.updated_at))ltxTryCacheUpdate(man);
     }).catch(()=>{});
     return local;
   }
@@ -133,7 +190,6 @@ async function gc(){
     let remote=await e.json();
     if(remote&&remote.items){
       try{localStorage.removeItem('jasna_live_movies');}catch(err){}
-      idbDel();
       try{idbPut(remote);}catch(err){}
       return remote;
     }
@@ -141,7 +197,6 @@ async function gc(){
   if(local&&Array.isArray(local.items)&&local.items.length>=3193)return local;
   throw Object.assign(Error('HTTP 404'),{status:404});
 }
-
 async function _c(e){
   let t=e?null:hc();
   if(t)throw mc(t);
@@ -153,6 +208,7 @@ async function _c(e){
   let a=n.buzz??{};
   let ltxMap=arr=>arr.map(({links:e=[],pending_links:t=[],...n})=>{let[o=0,s=0,c=0]=a[n.code]??[],l=e.filter(e=>!t.includes(e)),u=(l.length?l:e).reduce((e,t)=>!e||zs(t)>zs(e)?t:e,``);return{...n,link:u,linkPending:!l.length&&t.includes(u),linkType:u?Ws(u):null,score:i({...n,people:s,likers:c}),rawScore:n.score,comments:o,people:s,likers:c,director:n.director??``,genres:n.genres??[],size:zs(u),hay:[n.code,n.code.replace(`-`,``),n.title,n.title_zh,Ss(n.title_zh),n.maker,...n.actors,...r(n.genres)].join(` `).toLowerCase()}});
   ac=ltxMap(n.items);
+  window.__LTX_DATA={items:ac,avatars:lc,updated_at:dc,total:n.total||ac.length,complete:!(n.__chunked&&n.items.length<n.total)};
   if(Array.isArray(n.actorOrder)&&n.actorOrder.length){
     oc=n.actorOrder;sc=new Map(Object.entries(n.actorCounts||{}));cc=new Map(Object.entries(n.genreCounts||{}));
   }else{
@@ -852,6 +908,13 @@ body.xd-only-sub .card:not([data-xd-sub]){display:none!important}
 })();
 </script>
 <script src="xd_plus.js?v=1" defer></script>
+<script>
+/* 离线壳 Service Worker：缓存页面外壳与 xd_plus 静态资源（不缓存 /api/、/data/） */
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+})();
+</script>
 <script>
 /* LTX 数据即时同步：data/movies.json 一变，这个页面自己刷新 */
 (function () {

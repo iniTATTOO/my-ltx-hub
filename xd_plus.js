@@ -28,21 +28,44 @@
   function year(it) { return (it.date || '').slice(0, 4); }
 
   /* ---------- 数据 ---------- */
+  function adoptShared() {
+    var s = window.__LTX_DATA;
+    if (!s || !s.items || !s.items.length || s.complete === false) return false;
+    if (DATA && DATA.__itemsRef === s.items && DATA.__avatarsRef === s.avatars) return true;
+    var d = { items: s.items, avatars: s.avatars || {}, updated_at: s.updated_at || '', __byCode: {}, __itemsRef: s.items, __avatarsRef: s.avatars };
+    d.items.forEach(function (it) { if (it.code) d.__byCode[it.code] = it; });
+    DATA = d;
+    return true;
+  }
+
   function loadData(cb) {
+    if (adoptShared()) return cb(DATA);
     if (DATA) return cb(DATA);
     WAITERS.push(cb);
     if (LOADING) return;
     LOADING = true;
-    fetch('data/movies.json')
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        DATA = d;
-        DATA.__byCode = {};
-        (d.items || []).forEach(function (it) { if (it.code) DATA.__byCode[it.code] = it; });
-        WAITERS.forEach(function (f) { try { f(DATA); } catch (e) { } });
-        WAITERS = [];
-      })
-      .catch(function () { WAITERS = []; });
+    var tries = 0;
+    (function waitShared() {
+      if (adoptShared()) {
+        LOADING = false;
+        var ws = WAITERS; WAITERS = [];
+        ws.forEach(function (f) { try { f(DATA); } catch (e) { } });
+        return;
+      }
+      if (++tries < 200) return setTimeout(waitShared, 100);
+      // 主应用数据 20 秒内仍未就绪（旧缓存/异常）→ 退回直接拉完整 movies.json
+      fetch('data/movies.json')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          LOADING = false;
+          DATA = d;
+          DATA.__byCode = {};
+          (d.items || []).forEach(function (it) { if (it.code) DATA.__byCode[it.code] = it; });
+          var ws = WAITERS; WAITERS = [];
+          ws.forEach(function (f) { try { f(DATA); } catch (e) { } });
+        })
+        .catch(function () { LOADING = false; WAITERS = []; });
+    })();
   }
 
   /* ---------- 卡片 ---------- */
