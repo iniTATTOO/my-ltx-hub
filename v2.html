@@ -376,6 +376,7 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
   function dldefault(){ try{ let s=JSON.parse(localStorage.getItem('ltx.download')||'{}'); if(s && s.method) return s; }catch(e){} return {method:'115',dir115:'',aria2:{rpc:'http://localhost:6800/jsonrpc',secret:'',dir:''},qbit:{url:'http://localhost:8080',username:'admin',password:'',dir:'',category:''},bitcomet:{url:'http://127.0.0.1:8080',username:'admin',password:'',dir:''}}; }
   let pending=null;
   document.addEventListener('ltx115:result',function(e){ try{ let d=JSON.parse(e.detail); if(pending && d.id===pending.id){ pending.resolve(d); pending=null; } }catch(err){} });
+  window.v2record=function(card,method,ok,msg){ try{ let a=[]; try{ a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); }catch(e){} if(!Array.isArray(a)) a=[]; let code=card.dataset.code; let old=a.find(x=>x&&x.code===code); if(old) a=a.filter(x=>x!==old); let now=Date.now(); a.unshift({ code:code, at:now, ok:!!ok, via:method, msg:msg||'', n:old?((old.n||0)+1):1, first:old?(old.first||old.at||now):now, title:card.dataset.title||code, link:card.dataset.link||'', cover:card.dataset.cover||'' }); localStorage.setItem('ltx.dlHistory',JSON.stringify(a.slice(0,500))); }catch(e){} };
   window.addDl=function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; let lt=card.dataset.lt; if(!link){toast('这个作品暂无链接');return;}
     let s=dldefault(); if(lt==='ed2k'){ if(s.method && s.method!=='115' && s.method!=='thunder'){ /* 115 仍可 */ } }
     let method = lt==='ed2k' ? '115' : (s.chosen===false ? '115' : (s.method||'115'));
@@ -389,7 +390,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
     let id=Math.random().toString(36).slice(2)+Date.now(); let resolve=null; let p=new Promise(r=>resolve=r); pending={id,resolve};
     btn.disabled=true; let old=btn.textContent; btn.textContent='处理中…';
     document.dispatchEvent(new CustomEvent('ltx115:add',{detail:JSON.stringify({id,urls:[link],target})}));
-    window.v2record=window.v2record||function(card,method,ok,msg){ try{ let a=[]; try{ a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); }catch(e){} if(!Array.isArray(a)) a=[]; let code=card.dataset.code; let old=a.find(x=>x&&x.code===code); if(old) a=a.filter(x=>x!==old); let now=Date.now(); a.unshift({ code:code, at:now, ok:!!ok, via:method, msg:msg||'', n:old?((old.n||0)+1):1, first:old?(old.first||old.at||now):now, title:card.dataset.title||code, link:card.dataset.link||'', cover:card.dataset.cover||'' }); localStorage.setItem('ltx.dlHistory',JSON.stringify(a.slice(0,500))); }catch(e){} };
     Promise.race([p,new Promise(r=>setTimeout(()=>r({ok:false,msg:'脚本没有响应（是否已安装/启用油猴脚本？）'}),31000))]).then(res=>{
       btn.disabled=false; btn.textContent=old;
       if(res && res.ok){
@@ -405,6 +405,6 @@ html[data-theme="light"] .ssr-thumb,html[data-theme="light"] .ssr-detail-cover,h
 })();
 </script>
 
-<script src="/v2.js?v=18" defer></script>
+<script src="/v2.js?v=19" defer></script>
 </body>
 </html>
