@@ -12,3 +12,6 @@ dist/
 
 __pycache__/
 *.pyc
+
+# 本地版：图片缓存（可能几个 GB，只留在这台电脑，不进 Git）
+local/cache/

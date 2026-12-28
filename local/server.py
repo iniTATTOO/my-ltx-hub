@@ -8,8 +8,8 @@
 它做四件事：
   1. 把本仓库目录当成静态站点（index.html / data/chunks / xd_plus.js ...）通过
      http://127.0.0.1:<port>/ 提供，只有本机可以访问；
-  2. /api/img  -> 本地图片代理：先查本机磁盘缓存，没有才去源站取，
-                  取回后存到 %LOCALAPPDATA%\\LTX-Local\\img-cache（以后秒开）；
+  2. /api/img  -> 本地图片代理：先查程序目录里的磁盘缓存（local/cache/img），
+                  没有才去源站取，取回后也存这里（随程序走、不占 C 盘，清浏览器也不丢）；
   3. /api/sync -> 执行 git pull --ff-only（就是页面右上角「更新」按钮做的事）；
   4. 其它 /api/* -> 给页面返回安全的本地空数据 / 明确提示（本地没有 KV、评论、提交）。
 """
@@ -46,8 +46,10 @@ UA = (
     "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
 )
 
-_local_appdata = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
-CACHE_DIR = Path(_local_appdata) / "LTX-Local" / "img-cache"
+# 本地版是给自己用的：图片缓存直接放在程序目录（仓库内）的 local/cache/img。
+# 不占 C 盘、不随浏览器清理而丢失，换机器把整个目录拷走也还在。
+# 这个目录在 .gitignore 里，不会被提交进 Git。
+CACHE_DIR = ROOT / "local" / "cache" / "img"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # 图片源在国内经常需要走/不走系统代理速度差很多：优先直连（实测快几十倍），
@@ -86,6 +88,22 @@ def get_img_lock(key: str) -> threading.Lock:
         if lock is None:
             lock = _img_locks[key] = threading.Lock()
         return lock
+
+
+def cache_stats() -> tuple[int, int]:
+    """返回 (缓存文件数, 缓存总字节数)。"""
+    files = total = 0
+    try:
+        for p in CACHE_DIR.iterdir():
+            try:
+                if p.is_file() and ".tmp." not in p.name:
+                    files += 1
+                    total += p.stat().st_size
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return files, total
 
 
 def find_git() -> str | None:
@@ -203,9 +221,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/img":
             return self._handle_image(parsed)
         if path == "/api/local-info":
+            files, total = cache_stats()
             return self._send_json({
                 "ok": True, "local": True, "name": "LTX 本地版",
                 "root": str(ROOT), "img_cache": str(CACHE_DIR),
+                "img_cache_files": files, "img_cache_bytes": total,
             })
         if path.startswith("/api/"):
             return self._handle_api_get(path)
@@ -379,10 +399,15 @@ def probe_existing(port: int) -> bool:
 
 
 def main(argv=None) -> int:
+    global CACHE_DIR
     parser = argparse.ArgumentParser(description="LTX 资源库本地版服务")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"监听端口（默认 {DEFAULT_PORT}）")
     parser.add_argument("--no-open", action="store_true", help="启动后不自动打开浏览器")
+    parser.add_argument("--cache-dir", default="", help=r"图片缓存目录（默认：程序目录\local\cache\img）")
     args = parser.parse_args(argv)
+    if args.cache_dir:
+        CACHE_DIR = Path(args.cache_dir).expanduser().resolve()
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     url = f"http://127.0.0.1:{args.port}/"
 

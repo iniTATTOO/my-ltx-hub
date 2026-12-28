@@ -156,7 +156,9 @@ jasna-ltx/
 
 ### 本地缓存
 - 页面数据：manifest + 21 个分片全部从本地目录读取；完整数据还会存进浏览器 IndexedDB（下次秒开），断网也能开（Service Worker 离线壳 + 本地数据）。
-- 图片：`/api/img` 首次把它下载到 `%LOCALAPPDATA%\LTX-Local\img-cache\`（按 w×h 缓存为 webp），之后直接读磁盘；来源优先直连，失败才走系统代理。
+- 图片：`/api/img` 首次把图片下载到 **`local\cache\img\`**（在程序目录里，随仓库走、不占 C 盘；清浏览器 / 重启都不丢，永久保留，不会自动过期）。图片按页面实际使用的 w×h 存成 webp；来源优先直连，失败才走系统代理。
+- 一次缓存全部图片：启动本地版后双击 **`缓存全部封面.cmd`**，会把全部作品封面 + 女优头像（约 1.3 万张）一次性通过本地 `/api/img` 缓存进 `local\cache\img\`。它会跳过已经缓存的图片，可以随时中断、下次接着跑。需要连剧照（约 1 万张，体积更大）一起缓存：`python local\prefetch_images.py --kind cover,avatar,shot`。缓存目录已写入 `.gitignore`，不会提交进 Git。
+- 图片缓存位置可用 `python local/server.py --cache-dir D:\某个目录` 改到别的地方。
 - HTML / JS / CSS / RSS 都是本地文件，没有 CDN、没有 Worker、没有 Cloudflare 参与。
 
 ### 与在线版的区别
