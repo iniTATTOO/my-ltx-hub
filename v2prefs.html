@@ -32,7 +32,31 @@ body::-webkit-scrollbar{width:0;height:0}
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&embed) parent.postMessage('v2prefs-close','*'); });
   var trig=document.querySelector('.prefs>.trigger');
   if(trig) trig.addEventListener('click',function(e){ e.preventDefault(); if(embed) parent.postMessage('v2prefs-close','*'); });
-  document.querySelectorAll('.prefs .panel button').forEach(function(b){ b.addEventListener('click',function(e){ e.stopPropagation(); }); });
+  var KEY='v2.prefs';
+  var DEF={theme:'dark',cover:'portrait',layout:'waterfall',dmmCover:false,pureCover:false,origTitle:false,addedTime:true,detailLinks:true,subtitleBadge:true,hideDownloaded:false,hideFavorites:false,unfavAfterDownload:false,shortEd2k:false};
+  var P={}; for(var k in DEF) P[k]=DEF[k];
+  try{var sv=JSON.parse(localStorage.getItem(KEY)||'{}'); for(var k2 in sv) if(k2 in P) P[k2]=sv[k2];}catch(e){}
+  function T(b){return (b.textContent||'').replace(/\s+/g,' ').trim();}
+  var GRP={theme:{'深色':'dark','浅色':'light','系统':'system'},cover:{'竖图':'portrait','横图':'landscape'},layout:{'瀑布流':'waterfall','分页':'paged'}};
+  var CH={'DMM 封面':'dmmCover','纯净封面':'pureCover','原标题':'origTitle','入库时间':'addedTime','详情链接':'detailLinks','字幕标识':'subtitleBadge','隐藏已下载':'hideDownloaded','隐藏收藏':'hideFavorites','下载后移除收藏':'unfavAfterDownload'};
+  var bs=[].slice.call(document.querySelectorAll('.prefs .panel button'));
+  var chk=[].slice.call(document.querySelectorAll('.prefs .panel label.row')).filter(function(l){return T(l).indexOf('精简 ed2k 文件名')===0;})[0];
+  var input=chk?chk.querySelector('input[type=checkbox]'):null;
+  var cdot=bs.filter(function(b){return b.querySelector('.check-dot svg');})[0];
+  var tpl=cdot?cdot.querySelector('.check-dot').innerHTML:'';
+  function paint(){
+    bs.forEach(function(b){var t=T(b); for(var g in GRP){if(GRP[g][t]){var on=P[g]===GRP[g][t]; b.setAttribute('aria-pressed',on?'true':'false'); b.classList.toggle('on',on); return;}} if(CH[t]){var on2=!!P[CH[t]]; b.setAttribute('aria-checked',on2?'true':'false'); b.classList.toggle('on',on2); var d=b.querySelector('.check-dot'); if(d) d.innerHTML=on2?tpl:'';}});
+    if(input) input.checked=!!P.shortEd2k;
+  }
+  function emit(){try{parent.postMessage({type:'v2prefs',prefs:P},'*');}catch(e){}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(P));}catch(e){} emit();}
+  bs.forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation(); var t=T(b);
+    for(var g in GRP){if(GRP[g][t]){ if(P[g]!==GRP[g][t]){P[g]=GRP[g][t]; save(); paint();} return; }}
+    if(CH[t]){P[CH[t]]=!P[CH[t]]; save(); paint(); return;}
+    if(t.indexOf('下载设置')===0 || t==='更新日志' || t==='提交资源' || t.indexOf('个人中心')===0 || t==='简体中文' || t==='期待' || t==='片单'){ try{parent.postMessage({type:'v2prefs-nav'},'*');}catch(e){} return; }
+  });});
+  if(input) input.addEventListener('change',function(){P.shortEd2k=!!input.checked; save(); paint();});
+  paint(); emit();
 })();
 </script>
 

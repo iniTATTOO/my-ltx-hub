@@ -33,7 +33,7 @@
     }
     return '<article class="ssr-card v2card" data-code="' + code + '" data-pending="' + (it.pending ? 1 : 0) +
       '" data-added="' + (Number(it.added_at) || 0) + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
-      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
+      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
       '" data-size="' + (Number(it.size) || 0) + '">' +
       '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
@@ -66,6 +66,7 @@
       if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。完整功能（下载设置、下载记录、想看、字幕、筛选、详情）请回 <a href="/">旧版首页</a>。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
+      if (window.v2applyPrefs) window.v2applyPrefs();
     } catch (e) {
       var note = document.querySelector('.v2note');
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
@@ -174,7 +175,7 @@
     if (old) { old.remove(); return; }
     var f = document.createElement('iframe');
     f.id = 'v2prefsFrame';
-    f.src = '/v2prefs.html?embed=1&v=4';
+    f.src = '/v2prefs.html?embed=1&v=5';
     f.title = '外观与偏好';
     f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:calc(100vh - 84px);border:0;background:#0f1013;z-index:9000';
     var ov = document.createElement('div');
@@ -189,6 +190,35 @@
     };
     window.addEventListener('message', window.__v2prefsHandler);
   };
+})();
+
+/* v2 preferences: read v2.prefs and apply the parts that affect card rendering */
+(function () {
+  var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
+  window.v2readPrefs = function () {
+    var P = {}; for (var k in DEF) P[k] = DEF[k];
+    try { var s = JSON.parse(localStorage.getItem('v2.prefs') || '{}'); for (var k2 in s) if (k2 in P) P[k2] = s[k2]; } catch (e) {}
+    return P;
+  };
+  window.v2applyPrefs = function () {
+    var P = window.v2readPrefs();
+    try {
+      var th = P.theme === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : P.theme;
+      document.documentElement.setAttribute('data-theme', th === 'light' ? 'light' : 'dark');
+    } catch (e) {}
+    var cards = document.querySelectorAll('.v2card');
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i]; var h = c.querySelector('.ssr-title');
+      if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; if (h.textContent !== t) h.textContent = t; }
+    }
+    return P;
+  };
+  window.addEventListener('message', function (e) {
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'v2prefs') { window.v2applyPrefs(); }
+    else if (e.data.type === 'v2prefs-nav') { location.href = '/'; }
+  });
+  if (document.querySelector('.v2card')) window.v2applyPrefs();
 })();
 
 /* v2 quick browse: 评分 / 热门 / 推荐 / 随机 + 排序 select (original-style toolbar) */
