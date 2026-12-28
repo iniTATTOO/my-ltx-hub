@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const VERSION = 'ltx-shell-2026-12-28-v2';
+const VERSION = 'ltx-shell-2026-12-28-v3';
 const SHELL = '/';
 const ASSETS = ['/xd_plus.js?v=1', '/xd_plus.css?v=1'];
 const ASSET_RE = /^\/xd_plus\.(?:js|css)$/;
@@ -42,14 +42,14 @@ function timeout(promise, ms) {
 
 function cacheHtml(cache, request, response) {
   try {
-    cache.put(SHELL, response.clone()).catch(() => {});
+    try { if (new URL(request.url).pathname === '/') cache.put(SHELL, response.clone()).catch(() => {}); } catch (err) {}
     if (request) cache.put(request, response.clone()).catch(() => {});
   } catch (err) {}
 }
 
 async function handleNavigation(request) {
   const cache = await caches.open(VERSION);
-  const cached = (await cache.match(request, { ignoreSearch: true })) || (await cache.match(SHELL));
+  const cached = (await cache.match(request, { ignoreSearch: true })) || (new URL(request.url).pathname === '/' ? await cache.match(SHELL) : undefined);
   let res = null;
 
   const net = fetch(request, { cache: 'no-store' }).then((r) => {
