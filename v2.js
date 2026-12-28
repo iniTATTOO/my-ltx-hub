@@ -176,10 +176,16 @@
     f.id = 'v2prefsFrame';
     f.src = '/v2prefs.html?embed=1';
     f.title = '外观与偏好';
-    f.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0;z-index:9000;background:transparent';
-    document.body.appendChild(f);
+    f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:650px;border:0;background:#0f1013;z-index:9000';
+    var ov = document.createElement('div');
+    ov.id = 'v2prefsWrap';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:transparent';
+    ov.appendChild(f);
+    document.body.appendChild(ov);
+    var close = function () { ov.remove(); window.removeEventListener('message', window.__v2prefsHandler); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     window.__v2prefsHandler = function (e) {
-      if (e.data === 'v2prefs-close') { f.remove(); window.removeEventListener('message', window.__v2prefsHandler); }
+      if (e.data === 'v2prefs-close') close();
     };
     window.addEventListener('message', window.__v2prefsHandler);
   };
