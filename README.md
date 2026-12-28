@@ -2,6 +2,8 @@
 
 本工程是针对 `Jasna-LTX 资源库` 的 1:1 完整技术复刻，具备**零维护、全自动定时同步、纯前端极速响应、暗黑设计系统与下载器直接联动**的能力。
 
+> 主站：<https://ltx.ltxrl.de/>（备用：<https://msinc-ltx-hub.pages.dev/>）
+
 ---
 
 ## 🌟 核心功能特性
@@ -96,7 +98,7 @@ jasna-ltx/
 
 ## 📡 RSS 订阅（最新磁力）
 
-站点提供一个自动生成的 RSS：<https://msinc-ltx-hub.pages.dev/rss.xml>
+站点提供一个自动生成的 RSS：<https://ltx.ltxrl.de/rss.xml>
 
 - 内容：按入库时间倒序的最新 100 个**磁力（magnet）**作品，标题即 torrent 名（如 `[LTX无码破解] KV-154 ...`），`<link>` 与 `<enclosure>` 都是 magnet URI；ed2k / 无链接作品不进入 RSS。
 - 更新：`.github/workflows/rss.yml` 在每次「自动更新 Jasna-LTX 数据」成功后运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。

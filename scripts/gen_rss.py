@@ -23,7 +23,7 @@ from email.utils import format_datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_FILE = os.path.join(ROOT, "data", "movies.json")
 OUT_FILE = os.path.join(ROOT, "rss.xml")
-SITE = "https://msinc-ltx-hub.pages.dev/"
+SITE = "https://ltx.ltxrl.de/"
 SITE_NAME = "Jasna-LTX 资源库"
 DEFAULT_LIMIT = 100
 
