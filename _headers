@@ -1,3 +1,11 @@
+# 原站复刻预览页：脚本/样式/页面都别被长缓存（迭代频繁）
+/v2
+  Cache-Control: no-cache
+
+/v2.js
+  ! Cache-Control
+  Cache-Control: no-cache
+
 # 数据文件：边缘/浏览器缓存 30 分钟，允许 stale-while-revalidate
 /data/*
   Cache-Control: public, max-age=1800, stale-while-revalidate=86400
