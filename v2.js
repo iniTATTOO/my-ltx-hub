@@ -44,8 +44,8 @@
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
       '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
-      sub + '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) + extra +
-      '</div><div class="ssr-acts">' + act + '</div></div></article>';
+      sub + '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
+      '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
   (async function () {
     try {
@@ -201,7 +201,7 @@
   var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
   try {
     var stx = document.createElement('style'); stx.id = 'v2prefs-style';
-    stx.textContent = '.v2added{font-size:11px;color:#8f8f99;margin-left:6px}.v2dlink{font-size:12px;margin-left:6px}.v2dlink a{color:#9aa0ad;text-decoration:none}.v2dlink a:hover{color:#ff5c7a}.v2sub{position:absolute;top:34px;left:8px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,92,122,.92);color:#fff;font-size:12px;font-weight:700;text-decoration:none}';
+    stx.textContent = '.v2extra{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 2px;font-size:11px;color:#8f8f99}.v2added{font-size:11px;color:#8f8f99}.v2dlink{font-size:11px}.v2dlink a{color:#9aa0ad;text-decoration:none}.v2dlink a:hover{color:#ff5c7a}.v2sub{position:absolute;top:34px;left:8px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,92,122,.92);color:#fff;font-size:12px;font-weight:700;text-decoration:none}';
     document.head.appendChild(stx);
   } catch (e) {}
   window.v2readPrefs = function () {
