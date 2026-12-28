@@ -33,7 +33,9 @@
     }
     return '<article class="ssr-card v2card" data-code="' + code + '" data-pending="' + (it.pending ? 1 : 0) +
       '" data-added="' + (Number(it.added_at) || 0) + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
-      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) + '">' +
+      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
+      '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
+      '" data-size="' + (Number(it.size) || 0) + '">' +
       '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
@@ -162,4 +164,62 @@
     side.appendChild(inp);
     side.removeAttribute('aria-hidden');
   }
+})();
+
+/* v2 quick browse: 评分 / 热门 / 推荐 / 随机 + 排序 select (original-style toolbar) */
+(function () {
+  var css = [
+    '.v2quick{display:flex;align-items:center;gap:6px;margin-left:2px;flex-wrap:nowrap}',
+    '.v2qq{height:38px;padding:0 13px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
+    '.v2qq:hover{border-color:#3a3d4a;color:#fff}',
+    '.v2qq.on{border-color:#ff5c7a;color:#ff5c7a;background:rgba(255,92,122,.12)}',
+    '@media(max-width:1280px){.v2quick{display:none}}'
+  ].join('\n');
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  var head = document.querySelector('.ssr-head'); if (!head) return;
+  var wrap = head.querySelector('.v2sort'); var sel = wrap && wrap.querySelector('select');
+  if (sel) {
+    sel.setAttribute('onchange', 'v2sortCards(this.value)');
+    var vals = ['rank', 'score', 'hot', 'date', 'added', 'size', 'code'];
+    for (var i = 0; i < sel.options.length; i++) sel.options[i].value = vals[i] || ('v' + i);
+  }
+  var q = document.createElement('div'); q.className = 'v2quick';
+  q.innerHTML = '<button type="button" class="v2qq" data-q="score" onclick="v2quick(this)" title="按评分排序">评分</button>' +
+    '<button type="button" class="v2qq" data-q="hot" onclick="v2quick(this)" title="按热度排序">热门</button>' +
+    '<button type="button" class="v2qq" data-q="recommend" onclick="v2quick(this)" title="恢复原站推荐顺序">推荐</button>' +
+    '<button type="button" class="v2qq" data-q="random" onclick="v2quick(this)" title="随机排序">随机</button>' +
+    '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
+    '<button type="button" class="v2qq" data-q="multi" onclick="v2quick(this)" title="多选（开发中）">多选</button>';
+  if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap); else head.appendChild(q);
+  window.v2quick = function (btn) {
+    var k = btn && btn.dataset ? btn.dataset.q : '';
+    if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
+    if (k === 'multi') { if (window.toast) toast('多选批量操作还在开发中，先用搜索 / 左侧女优筛选'); return; }
+    if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
+    else if (k === 'recommend') window.v2sortCards('rank');
+    document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); });
+    if (sel) { var map = { score: 'score', hot: 'hot', recommend: 'rank', random: 'rank' }; if (map[k]) sel.value = map[k]; }
+  };
+  window.v2sortCards = function (mode) {
+    var grid = document.getElementById('grid'); if (!grid) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.v2card')); if (cards.length < 2) return;
+    if (!window.__v2orig || window.__v2orig.length !== cards.length) {
+      window.__v2orig = cards.slice(); window.__v2rank = new Map();
+      for (var i = 0; i < cards.length; i++) window.__v2rank.set(cards[i], i);
+    }
+    var num = function (c, k) { return parseFloat(c.dataset[k]) || 0; };
+    if (mode === 'rank') cards.sort(function (a, b) { return window.__v2rank.get(a) - window.__v2rank.get(b); });
+    else if (mode === 'score') cards.sort(function (a, b) { return num(b, 'score') - num(a, 'score') || num(b, 'votes') - num(a, 'votes'); });
+    else if (mode === 'hot') cards.sort(function (a, b) { return num(b, 'votes') - num(a, 'votes') || num(b, 'score') - num(a, 'score'); });
+    else if (mode === 'date') cards.sort(function (a, b) { return (b.dataset.date || '').localeCompare(a.dataset.date || ''); });
+    else if (mode === 'added') cards.sort(function (a, b) { return num(b, 'added') - num(a, 'added'); });
+    else if (mode === 'size') cards.sort(function (a, b) { return num(b, 'size') - num(a, 'size'); });
+    else if (mode === 'code') cards.sort(function (a, b) { return (a.dataset.code || '').localeCompare(b.dataset.code || ''); });
+    else if (mode === 'random') { for (var i2 = cards.length - 1; i2 > 0; i2--) { var j = Math.floor(Math.random() * (i2 + 1)); var t = cards[i2]; cards[i2] = cards[j]; cards[j] = t; } }
+    var frag = document.createDocumentFragment();
+    cards.forEach(function (c) { frag.appendChild(c); });
+    grid.appendChild(frag);
+    if (window.__v2apply) window.__v2apply();
+    if (window.toast && (mode === 'score' || mode === 'hot' || mode === 'random')) toast(({ score: '评分', hot: '热门', random: '随机' }[mode] || '排序') + '：已重新排序');
+  };
 })();
