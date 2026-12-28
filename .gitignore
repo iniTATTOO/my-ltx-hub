@@ -9,3 +9,6 @@ scripts/temp*
 .wrangler/
 dist/
 .dev.vars
+
+__pycache__/
+*.pyc
