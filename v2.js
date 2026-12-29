@@ -338,6 +338,7 @@
     '<button type="button" class="v2qq" data-q="hot" onclick="v2quick(this)" title="按热度排序">热门</button>' +
     '<button type="button" class="v2qq" data-q="recommend" onclick="v2quick(this)" title="恢复原站推荐顺序">推荐</button>' +
     '<button type="button" class="v2qq" data-q="random" onclick="v2quick(this)" title="随机排序">随机</button>' +
+    '<button type="button" class="v2qq" data-q="update" onclick="v2update(this)" title="触发源站同步更新">更新</button>' +
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
     '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
     '<button type="button" class="v2qq" data-q="multi" onclick="v2quick(this)" title="多选（开发中）">多选</button>';
@@ -351,6 +352,25 @@
     else if (k === 'recommend') window.v2sortCards('rank');
     document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); });
     if (sel) { var map = { score: 'score', hot: 'hot', recommend: 'rank', random: 'rank' }; if (map[k]) sel.value = map[k]; }
+  };
+  window.v2update = function (btn) {
+    if (!btn || btn.dataset.busy === '1') return;
+    var old = btn.textContent, t0 = Date.now();
+    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); btn.textContent = '更新中…';
+    function reset() { btn.disabled = false; btn.classList.remove('on'); btn.textContent = old; delete btn.dataset.busy; }
+    fetch('/api/sync', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.ok) throw new Error((j && j.error) || '触发失败');
+      if (window.toast) toast('已触发更新，约 1~3 分钟后完成，页面会自动刷新', 6000);
+      var timer = setInterval(function () {
+        if (Date.now() - t0 > 240000) { clearInterval(timer); reset(); return; }
+        fetch('/api/status?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (s) {
+          if (s && s.data && s.data.updated_at && new Date(s.data.updated_at).getTime() > t0) { clearInterval(timer); location.reload(); }
+        }).catch(function () {});
+      }, 8000);
+    }).catch(function (e) {
+      if (window.toast) toast('更新失败：' + ((e && e.message) || e), 6000);
+      reset();
+    });
   };
   window.v2sortCards = function (mode) {
     var grid = document.getElementById('grid'); if (!grid) return;
