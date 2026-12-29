@@ -26,6 +26,7 @@
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
     var sub = it.subtitle ? '<a class="v2sub" href="' + esc(it.subtitle) + '" target="_blank" rel="noopener" title="下载中文字幕" onclick="event.stopPropagation()">字</a>' : '';
     var added = Number(it.added_at) || 0;
+    var commentsN = Array.isArray(it.comments) ? it.comments.length : (Number(it.comments) || 0);
     var extra = '<span class="v2added" data-ts="' + added + '"></span>';
     if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
     extra += '<span class="v2dlink"><a href="' + detailHref + '">详情</a></span>';
@@ -42,7 +43,7 @@
       '" data-added="' + (Number(it.added_at) || 0) + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
       '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
-      '" data-size="' + (Number(it.size) || 0) + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
+      '" data-size="' + (Number(it.size) || 0) + '" data-comments="' + commentsN + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
       '<a class="v2cover" href="' + detailHref + '"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
@@ -212,7 +213,6 @@
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/playlist" title="片单广场">' + list + '<span>片单</span></a>' +
       '<button class="v2tn" type="button" title="提交资源" onclick="v2openSubmit(event)">' + plus + '<span>提交</span></button>' +
-      '<button class="v2tn" type="button" title="下载设置与油猴脚本" onclick="v2openDl(event)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>下载</span></button>' +
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
       '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
@@ -448,49 +448,73 @@
   if (document.querySelector('.v2card')) window.v2applyPrefs();
 })();
 
-/* v2 home toolbar: filter / multi-select / subtitle / translate / update, matching the original content toolbar location. */
+/* v2 home chrome: original hydrated sort group in the header + compact filter/multi content toolbar. */
 (function () {
   var css = [
+    '.v2sortgroup{display:flex;align-items:center;gap:4px;margin-left:6px;flex-wrap:nowrap}',
+    '.v2qs{height:38px;padding:0 11px;border-radius:10px;border:1px solid transparent;background:transparent;color:#a9a9b5;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit}',
+    '.v2qs:hover{color:#fff;background:#1c1d24}',
+    '.v2qs.on{color:#ff6b86;border-color:#5a2a35;background:rgba(255,92,122,.10)}',
     '.v2quick{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}',
     '.v2qq{height:36px;padding:0 13px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
     '.v2qq:hover{border-color:#3a3d4a;color:#fff}',
     '.v2qq.on{border-color:#ff5c7a;color:#ff5c7a;background:rgba(255,92,122,.12)}',
-    '@media(max-width:760px){.v2quick{margin-left:0;width:100%}}'
+    '@media(max-width:1180px){.v2sortgroup .v2qs{padding:0 8px}.v2sortgroup .v2sort select{max-width:92px}}',
+    '@media(max-width:760px){.v2quick{margin-left:0;width:100%}.v2sortgroup{display:none}}'
   ].join('\n');
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   var head = document.querySelector('.ssr-head'); if (!head) return;
   var wrap = head.querySelector('.v2sort'); var sel = wrap && wrap.querySelector('select');
+  var SORTS = {
+    score: ['综合评分', '优先展示近 24 小时入库高分 · 多维度算法评分排序'],
+    hot: ['热门', '基于社区近期互动热度排序'],
+    rank: ['推荐', '根据收藏与浏览偏好个性化推荐'],
+    random: ['随机', '随机打乱当前作品顺序'],
+    date: ['日期', '按发行日期从新到旧排序'],
+    added: ['入库', '按入库时间从新到旧排序'],
+    size: ['大小', '按资源大小从大到小排序'],
+    code: ['番号', '按番号排序'],
+    comments: ['评论', '按评论热度排序']
+  };
+  var QUICKS = [['score', '评分', '综合评分'], ['hot', '热门', '热门'], ['rank', '推荐', '个性化推荐'], ['random', '随机', '随机排序']];
   if (sel) {
     sel.setAttribute('onchange', 'v2sortCards(this.value)');
-    var optDefs = [['score', '综合评分'], ['hot', '热门'], ['rank', '推荐'], ['date', '日期'], ['added', '入库'], ['size', '大小'], ['code', '番号'], ['random', '随机']];
-    var curSort = window.__v2sort || 'score';
+    var optDefs = [['', '排序'], ['date', '日期'], ['added', '入库'], ['size', '大小'], ['code', '番号'], ['comments', '评论']];
     sel.innerHTML = '';
     for (var oi = 0; oi < optDefs.length; oi++) {
       var o = document.createElement('option');
       o.value = optDefs[oi][0]; o.textContent = optDefs[oi][1]; sel.appendChild(o);
+      if (!o.value) o.disabled = true;
     }
-    sel.value = curSort === 'recommend' ? 'rank' : curSort;
   }
+  var sortGroup = document.createElement('div'); sortGroup.className = 'v2sortgroup';
+  var qs = '';
+  for (var qi = 0; qi < QUICKS.length; qi++) qs += '<button type="button" class="v2qs" data-q="' + QUICKS[qi][0] + '" onclick="v2quick(this)" title="' + QUICKS[qi][2] + '">' + QUICKS[qi][1] + '</button>';
+  sortGroup.innerHTML = qs;
+  if (wrap && wrap.parentNode) { wrap.parentNode.insertBefore(sortGroup, wrap); sortGroup.appendChild(wrap); }
+  else head.appendChild(sortGroup);
   var q = document.createElement('div'); q.className = 'v2quick';
   q.innerHTML =
-    '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
-    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>' +
-    '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
-    '<button type="button" class="v2qq" data-q="translate" onclick="v2translatePage(this)" title="把当前看到的作品标题翻译成中文（Google，缓存在本机）">翻译</button>' +
-    '<button type="button" class="v2qq" data-q="update" onclick="v2update(this)" title="触发源站同步更新">更新</button>';
+    '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="按分类、片商、资源、字幕筛选">筛选</button>' +
+    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>';
   var toolbar = document.querySelector('.ssr-toolbar');
   if (toolbar) toolbar.appendChild(q);
-  else if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap.nextSibling);
-  else head.appendChild(q);
+  function syncSortUI(mode) {
+    mode = mode || window.__v2sort || 'score';
+    if (mode === 'recommend') mode = 'rank';
+    var isQuick = mode === 'score' || mode === 'hot' || mode === 'rank' || mode === 'random';
+    if (sel) sel.value = isQuick ? '' : mode;
+    document.querySelectorAll('.v2qs').forEach(function (b) { b.classList.toggle('on', b.dataset.q === mode); });
+    var sb = SORTS[mode] || SORTS.score;
+    var hd = document.querySelector('.ssr-score-head span:last-child'); if (hd) hd.textContent = sb[0];
+    var dd = document.querySelector('.ssr-score-desc'); if (dd) dd.textContent = sb[1];
+  }
+  window.v2syncSortUI = syncSortUI;
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
-    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; stt.limit = 60; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn && stt.subOnly); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
     if (k === 'multi') { if (window.v2selMode) window.v2selMode(btn); return; }
-    if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
-    else if (k === 'recommend') window.v2sortCards('rank');
-    document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); });
-    if (sel) { var map = { score: 'score', hot: 'hot', recommend: 'rank', random: 'rank' }; if (map[k]) sel.value = map[k]; }
+    if (k === 'score' || k === 'hot' || k === 'rank' || k === 'random') window.v2sortCards(k);
   };
   window.v2update = function (btn) {
     if (!btn || btn.dataset.busy === '1') return;
@@ -512,8 +536,10 @@
     });
   };
   window.v2sortCards = function (mode) {
-    mode = mode || 'rank';
+    mode = mode || 'score';
+    if (mode === 'recommend') mode = 'rank';
     window.__v2sort = mode;
+    if (window.v2syncSortUI) window.v2syncSortUI(mode);
     if (!window.__v2items || !window.__v2items.length) {
       var grid = document.getElementById('grid'); if (!grid) return;
       var cards = Array.prototype.slice.call(grid.querySelectorAll('.v2card')); if (cards.length < 2) return;
@@ -529,6 +555,7 @@
       else if (mode === 'added') cards.sort(function (a, b) { return num(b, 'added') - num(a, 'added'); });
       else if (mode === 'size') cards.sort(function (a, b) { return num(b, 'size') - num(a, 'size'); });
       else if (mode === 'code') cards.sort(function (a, b) { return (a.dataset.code || '').localeCompare(b.dataset.code || ''); });
+      else if (mode === 'comments') cards.sort(function (a, b) { return num(b, 'comments') - num(a, 'comments') || num(b, 'score') - num(a, 'score'); });
       else if (mode === 'random') { for (var i2 = cards.length - 1; i2 > 0; i2--) { var j = Math.floor(Math.random() * (i2 + 1)); var t = cards[i2]; cards[i2] = cards[j]; cards[j] = t; } }
       var frag = document.createDocumentFragment();
       cards.forEach(function (c) { frag.appendChild(c); });
@@ -595,6 +622,7 @@
       '.v2chg-pill.opt{background:#1e2d3b;color:#77b9ef}' +
       '.v2chg-pill.fix{background:#16332b;color:#6cd2ae}' +
       '.v2chg-foot{font-size:11px;color:#7d808b;text-align:center;padding-top:2px}' +
+      '.v2chg-upd{margin-left:8px;background:none;border:0;color:#ff6b86;font:inherit;cursor:pointer;padding:0}' +
       'html[data-theme="light"] .v2chg-box{background:#fff;color:#222;border-color:#e3e5ea}' +
       'html[data-theme="light"] .v2chg-head h2{color:#1a1a1e}' +
       'html[data-theme="light"] .v2chg-rel h3{color:#222}' +
@@ -617,7 +645,7 @@
         });
         h += '</ul></section>';
       });
-      h += '<div class="v2chg-foot">更新日志同步自原站公开版本；共 ' + CHANGELOG.reduce(function (n, r) { return n + r.items.length; }, 0) + ' 条 · 3 个版本</div></div>';
+      h += '<div class="v2chg-foot">更新日志同步自原站公开版本；共 ' + CHANGELOG.reduce(function (n, r) { return n + r.items.length; }, 0) + ' 条 · 3 个版本<button type="button" class="v2chg-upd" onclick="v2update(this)" title="触发源站同步更新">检查更新</button></div></div>';
       wrap.innerHTML = h;
       function close() { wrap.remove(); window.removeEventListener('keydown', onkey); }
       function onkey(e) { if (e.key === 'Escape') close(); }
