@@ -60,7 +60,8 @@
       var man = await r.json();
       var arr = [];
       var chunkLists = await Promise.all(man.chunks.map(function (ch, ci) {
-        var cu = ch.u;
+        var cu = ch.u || '';
+        if (!/^https?:\/\//i.test(cu)) cu = '/' + String(cu).replace(/^\.?\//, '');
         return fetch(cu + (cu.indexOf('?') < 0 ? '?' : '&') + 'v=' + encodeURIComponent(man.updated_at || Date.now()), { cache: 'no-store' }).then(function (cr) {
           if (!cr.ok) throw new Error('chunk ' + ci + ' ' + cr.status);
           return cr.json();
