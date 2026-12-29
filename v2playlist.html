@@ -48,7 +48,7 @@ Over ten years of a stocking/pantyhose fetish, personal collection; every scene 
   document.querySelectorAll('.list-card .card-main').forEach(function(b){ b.addEventListener('click', function(){ toast('片单详情页还在复刻中，先展示片单广场列表'); }); });
   document.querySelectorAll('.list-card .card-act:not(.icon-only)').forEach(function(b){ b.addEventListener('click', function(){ try{ navigator.clipboard.writeText(location.href); toast('已复制片单页链接'); }catch(e){ toast('链接复制失败'); } }); });
   document.querySelectorAll('.list-card .card-act.icon-only').forEach(function(b){ b.addEventListener('click', function(){ b.classList.toggle('on'); toast(b.classList.contains('on')?'已本地收藏这个片单（仅本页）':'已取消本地收藏'); }); });
-  var nb=document.querySelector('.new-btn'); if(nb) nb.addEventListener('click', function(){ toast('新建片单要登录原站账号，本地版暂未开通'); });
+  var nb=document.querySelector('.new-btn'); if(nb) nb.addEventListener('click', function(){ if(window.v2plNewList) window.v2plNewList(); else toast('新建片单要登录原站账号，本地版暂未开通'); });
 })();
 </script>
 
@@ -109,5 +109,6 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   openGate();
 })();
 </script>
+<script src="/v2playlist-local.js?v=1" defer></script>
 </body>
 </html>
