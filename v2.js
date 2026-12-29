@@ -345,7 +345,7 @@
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
-    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
+    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn && stt.subOnly); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
     if (k === 'multi') { if (window.toast) toast('多选批量操作还在开发中，先用搜索 / 左侧女优筛选'); return; }
     if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
     else if (k === 'recommend') window.v2sortCards('rank');
