@@ -633,3 +633,17 @@ body:has(.select-bar) .main[data-v-8a2a0759]{padding-bottom:136px}
 .pager-jump input[data-v-8a2a0759]{width:52px;font-size:var(--text-lg)}
 .pager-jump button[data-v-8a2a0759]{height:40px;padding:0 14px}
 }
+
+/* base dialog + pixel avatar (from original index-Bg5vDvDT.css) */
+.dialog{border:1px solid var(--line);background:var(--panel);max-height:calc(100dvh - 48px);color:var(--text);box-shadow:var(--shadow-lg);overscroll-behavior:contain;border-radius:16px;padding:0}
+.dialog::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+:where(.dialog)>.inner{padding:20px 22px 22px}
+:where(.dialog) .top{justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;display:flex}
+:where(.dialog) .top h2{font-size:var(--text-xl);text-wrap:balance;margin:0;line-height:1.25}
+:where(.dialog) .top .close{width:36px;height:36px;color:var(--muted);cursor:pointer;background:0 0;border:0;border-radius:50%;flex:none;place-items:center;transition:background-color .15s,color .15s,scale .1s ease-out;display:grid}
+:where(.dialog) .top .close:hover{background:var(--control);color:var(--text)}
+:where(.dialog) .top .close:active{scale:.94}
+.avatar[data-v-78e6c012]{outline:1px solid var(--ring-inset);outline-offset:-1px;border-radius:50%;flex:none;display:block}
+@media (width<=760px){:where(.dialog)>.inner{padding:16px}:where(.dialog) .top .close{width:44px;height:44px}}
+
+#v2dpComposeDialog,#v2dpComposeDialog *{box-sizing:border-box}
