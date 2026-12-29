@@ -34,9 +34,9 @@ Over ten years of a stocking/pantyhose fetish, personal collection; every scene 
 <script>
 (function(){
   function toast(m){ var t=document.createElement('div'); t.className='pltoast'; t.textContent=m; document.body.appendChild(t); setTimeout(function(){ t.remove(); }, 2600); }
-  var home=document.querySelector('a.home'); if(home){ home.setAttribute('href','/v2.html'); home.addEventListener('click',function(e){ e.preventDefault(); location.href='/v2.html'; }); }
-  var back=document.querySelector('.back-btn'); if(back) back.addEventListener('click', function(){ location.href='/v2.html'; });
-  document.querySelectorAll('.header .want, .header .expect-btn').forEach(function(b){ b.addEventListener('click', function(){ location.href='/v2.html'; }); });
+ var home=document.querySelector('a.home'); if(home){ home.setAttribute('href','/'); home.addEventListener('click',function(e){ e.preventDefault(); location.href='/'; }); }
+ var back=document.querySelector('.back-btn'); if(back) back.addEventListener('click', function(){ location.href='/'; });
+ document.querySelectorAll('.header .want, .header .expect-btn').forEach(function(b){ b.addEventListener('click', function(){ location.href='/'; }); });
   document.querySelectorAll('.header .submit .trigger, .header .profile-btn, .header .prefs .trigger, .header .lang .trigger').forEach(function(b){ b.addEventListener('click', function(){ toast('这个入口还要登录原站或尚未复刻；先复制 /v2 的本地功能用吧'); }); });
   var inp=document.querySelector('.plaza-bar input[type=search]'); var cards=[].slice.call(document.querySelectorAll('.list-card'));
   if(inp) inp.addEventListener('input', function(){ var q=inp.value.trim().toLowerCase(); var n=0; cards.forEach(function(c){ var ok=!q||c.textContent.toLowerCase().indexOf(q)>=0; c.style.display=ok?'':'none'; if(ok)n++; }); });
