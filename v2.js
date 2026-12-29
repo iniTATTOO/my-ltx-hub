@@ -89,8 +89,6 @@
       if (!grid) return;
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
-      var note = document.querySelector('.v2note');
-      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加到下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
       if (window.__v2state) window.__v2state.total = arr.length;
       try {
         var okCnt = 0; var actorCnt = {};
@@ -114,6 +112,12 @@
       else { grid.innerHTML = arr.map(cardHtml).join(''); if (window.v2syncFav) window.v2syncFav(); if (window.v2syncWant) window.v2syncWant(); if (window.v2applyPrefs) window.v2applyPrefs(); }
     } catch (e) {
       var note = document.querySelector('.v2note');
+      if (!note) {
+        note = document.createElement('div');
+        note.className = 'v2note';
+        var g0 = document.getElementById('grid');
+        if (g0 && g0.parentNode) g0.parentNode.appendChild(note);
+      }
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
     }
   })();
@@ -206,7 +210,7 @@
     nav.innerHTML =
       '<button class="v2tn" type="button" data-view="fav" onclick="v2view(this)" title="我的收藏">' + heart + '<span>收藏</span></button>' +
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
-      '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
+      '<a class="v2tn" href="/playlist" title="片单广场">' + list + '<span>片单</span></a>' +
       '<button class="v2tn" type="button" title="提交资源" onclick="v2openSubmit(event)">' + plus + '<span>提交</span></button>' +
       '<button class="v2tn" type="button" title="下载设置与油猴脚本" onclick="v2openDl(event)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>下载</span></button>' +
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
@@ -284,7 +288,7 @@
           else if (t.indexOf('更新日志') === 0) { handled = true; close(); if (window.v2openChangelog) window.v2openChangelog(); }
           else if (t.indexOf('提交资源') === 0) { handled = true; close(); if (window.v2openSubmit) window.v2openSubmit(); }
           else if (t.indexOf('个人中心') === 0) { handled = true; close(); if (window.v2openAccount) window.v2openAccount(); }
-          else if (t.indexOf('片单') === 0) { handled = true; close(); location.href = '/v2playlist.html'; }
+    else if (t.indexOf('片单') === 0) { handled = true; close(); location.href = '/playlist'; }
           else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.v2tn[data-view="want"]'); if (wb) wb.click(); }
           else if (t.indexOf('简体中文') === 0) { handled = true; close(); if (window.toast) toast('当前界面仅提供简体中文'); }
           if (handled) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
