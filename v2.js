@@ -360,9 +360,9 @@
     function reset() { btn.disabled = false; btn.classList.remove('on'); btn.textContent = old; delete btn.dataset.busy; }
     fetch('/api/sync', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j || !j.ok) throw new Error((j && j.error) || '触发失败');
-      if (window.toast) toast('已触发更新，约 1~3 分钟后完成，页面会自动刷新', 6000);
+      if (window.toast) toast('已触发更新，约 3~8 分钟后完成，页面会自动刷新', 6000);
       var timer = setInterval(function () {
-        if (Date.now() - t0 > 240000) { clearInterval(timer); reset(); return; }
+        if (Date.now() - t0 > 600000) { clearInterval(timer); reset(); if (window.toast) toast('更新仍在进行中，完成后请刷新页面', 5000); return; }
         fetch('/data/movies-manifest.json?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (s) {
           if (s && s.updated_at && new Date(s.updated_at).getTime() > t0) { clearInterval(timer); location.reload(); }
         }).catch(function () {});
