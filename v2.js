@@ -511,13 +511,14 @@
         body.recovery = (pane.querySelector('input[name="recovery"]').value || '').trim();
         if (!body.recovery) { fail('请输入恢复码'); return; }
       }
+      var action = k === 'recovery' ? 'recover' : k;
       try {
-        var r = await fetch('/api/auth/' + k, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        var r = await fetch('/api/auth/' + action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         var j = await r.json().catch(function () { return {}; });
         if (!j.ok) { fail(j.reason || ('操作失败 (' + r.status + ')')); return; }
         window.v2authUser = (j.data && j.data.user) || null;
         var recovery = k === 'register' ? (j.data && j.data.recovery) : '';
-        window.v2acctRenderUser(recovery, k === 'register' ? '注册成功，请立即保存下面的恢复码（只显示一次）。' : (k === 'recover' ? '恢复码验证成功。' : '登录成功。'));
+        window.v2acctRenderUser(recovery, k === 'register' ? '注册成功，请立即保存下面的恢复码（只显示一次）。' : (k === 'recovery' ? '恢复码验证成功。' : '登录成功。'));
       } catch (err) { fail('网络错误：' + (err && err.message ? err.message : '请稍后重试')); }
     };
     function escHtml(s) {
