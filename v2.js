@@ -210,8 +210,20 @@
     try { var s = JSON.parse(localStorage.getItem('v2.prefs') || '{}'); for (var k2 in s) if (k2 in P) P[k2] = s[k2]; } catch (e) {}
     return P;
   };
+  window.v2loadDmmMap = function () {
+    if (window.__v2dmmMap) return Promise.resolve(window.__v2dmmMap);
+    if (window.__v2dmmPromise) return window.__v2dmmPromise;
+    window.__v2dmmPromise = fetch('/data/dmm-cover-map.json?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('dmm map ' + r.status); return r.json(); })
+      .then(function (j) { window.__v2dmmMap = j.map || j; return window.__v2dmmMap; })
+      .catch(function () { window.__v2dmmPromise = null; return null; });
+    return window.__v2dmmPromise;
+  };
   window.v2applyPrefs = function () {
     var P = window.v2readPrefs();
+    if (P.dmmCover && !window.__v2dmmMap) {
+      window.v2loadDmmMap().then(function (m) { if (m) window.v2applyPrefs(); });
+    }
     try {
       var th = P.theme === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : P.theme;
       document.documentElement.setAttribute('data-theme', th === 'light' ? 'light' : 'dark');
@@ -243,6 +255,22 @@
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i]; var h = c.querySelector('.ssr-title');
       if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; if (h.textContent !== t) h.textContent = t; }
+      var im = c.querySelector('.ssr-thumb img');
+      if (im) {
+        if (!im.getAttribute('data-jdb')) im.setAttribute('data-jdb', im.getAttribute('src') || '');
+        var baseSrc = im.getAttribute('data-jdb') || '';
+        var dmm = (P.dmmCover && window.__v2dmmMap) ? window.__v2dmmMap[c.dataset.code] : null;
+        if (dmm) {
+          var du = 'https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
+          if (im.getAttribute('src') !== du) {
+            im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
+            im.setAttribute('src', du);
+          }
+        } else {
+          if (im.getAttribute('src') !== baseSrc) im.setAttribute('src', baseSrc);
+          im.onerror = null;
+        }
+      }
     }
     return P;
   };
@@ -413,33 +441,117 @@
       '.v2acct-hint{font-size:11.5px;color:#868995;margin:0}' +
       '.v2acct-btn{height:40px;border-radius:10px;border:0;background:#3f6fff;color:#fff;font-weight:700;font-size:13px;cursor:pointer;margin-top:5px}' +
       '.v2acct-btn:hover{background:#5683ff}' +
+      '.v2acct-btn:disabled{opacity:.55;cursor:default}' +
+      '.v2acct-btn.sec{background:#2b2e37;color:#e8e8ed}' +
+      '.v2acct-msg{min-height:16px;font-size:12px;line-height:1.5;color:#ff7a7a}' +
+      '.v2acct-msg.ok{color:#65d69a}' +
+      '.v2acct-link{border:0;background:none;padding:0;color:#6d95ff;font:inherit;cursor:pointer}' +
+      '.v2acct-user{display:flex;align-items:center;gap:10px;background:#14161b;border:1px solid #2b2e37;border-radius:10px;padding:12px}' +
+      '.v2acct-avatar{width:36px;height:36px;border-radius:50%;background:#3f6fff;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex:0 0 36px}' +
+      '.v2acct-email{font-size:13px;font-weight:600;color:#f2f2f5;word-break:break-all}' +
+      '.v2acct-sub{font-size:11.5px;color:#8c8f99;margin-top:3px}' +
+      '.v2acct-rec{background:#171c2a;border:1px dashed #4b6ad4;border-radius:10px;padding:10px 12px;margin-top:10px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.55;color:#c7d6ff;word-break:break-all}' +
+      '.v2acct-row{display:flex;gap:8px;margin-top:12px}' +
+      '.v2acct-row .v2acct-btn{flex:1;margin-top:0}' +
       '.v2acct-foot{font-size:11px;line-height:1.6;color:#858894;border-top:1px solid #2b2e37;margin-top:16px;padding-top:12px}' +
       '.v2acct-foot a{color:#7b9dff}' +
       'html[data-theme="light"] .v2acct-h h2{color:#1a1a1e}' +
       'html[data-theme="light"] .v2acct-tabs{background:#eef0f4}' +
       'html[data-theme="light"] .v2acct-tab.on{background:#fff;color:#111;box-shadow:0 1px 3px rgba(0,0,0,.12)}' +
       'html[data-theme="light"] .v2acct-f input{background:#fff;border-color:#d8dbe3;color:#222}' +
+      'html[data-theme="light"] .v2acct-user{background:#f5f6f9;border-color:#e1e3e9}' +
+      'html[data-theme="light"] .v2acct-email{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2acct-btn.sec{background:#e9ebf1;color:#222}' +
       'html[data-theme="light"] .v2acct-foot{border-color:#e1e3e9;color:#777}';
     document.head.appendChild(s);
     var panes = {
-      login: '<label class="v2acct-f">邮箱<input type="email" autocomplete="email" placeholder="name@example.com"></label>' +
-        '<label class="v2acct-f"><span class="v2acct-lbl">密码<span>忘记密码?</span></span><input type="password" autocomplete="current-password" placeholder="输入密码"></label>' +
+      login: '<label class="v2acct-f">邮箱<input name="email" type="email" autocomplete="email" placeholder="name@example.com"></label>' +
+        '<label class="v2acct-f"><span class="v2acct-lbl">密码<button type="button" class="v2acct-link" onclick="v2acctTab(null,\'recovery\')">忘记密码?</button></span><input name="password" type="password" autocomplete="current-password" placeholder="输入密码"></label>' +
+        '<div class="v2acct-msg"></div>' +
         '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">登录</button>',
-      register: '<label class="v2acct-f">邮箱<input type="email" autocomplete="email" placeholder="name@example.com"></label>' +
-        '<label class="v2acct-f">密码<input type="password" autocomplete="new-password" placeholder="设置 8 位以上密码"></label>' +
-        '<label class="v2acct-f">确认密码<input type="password" autocomplete="new-password" placeholder="再次输入密码"></label>' +
+      register: '<label class="v2acct-f">邮箱<input name="email" type="email" autocomplete="email" placeholder="name@example.com"></label>' +
+        '<label class="v2acct-f">密码<input name="password" type="password" autocomplete="new-password" placeholder="设置 8 位以上密码"></label>' +
+        '<label class="v2acct-f">确认密码<input name="password2" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>' +
+        '<div class="v2acct-msg"></div>' +
         '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">注册</button>',
       recovery: '<label class="v2acct-f"><input name="recovery" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xx"></label>' +
         '<p class="v2acct-hint">使用恢复码，自动合并本机或云端数据</p>' +
+        '<div class="v2acct-msg"></div>' +
         '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">使用</button>'
     };
     window.v2acctTab = function (btn, k) {
       document.querySelectorAll('.v2acct-tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === k); });
       document.querySelectorAll('.v2acct-pane').forEach(function (p) { p.style.display = p.dataset.tab === k ? '' : 'none'; });
+      document.querySelectorAll('.v2acct-msg').forEach(function (m) { m.textContent = ''; m.className = 'v2acct-msg'; });
     };
-    window.v2acctSubmit = function (e) {
+    window.v2acctSubmit = async function (e) {
       if (e) e.preventDefault();
-      if (window.toast) toast('本站是镜像：不保存账号密码。登录 / 注册请前往原站 ltxlib.dpdns.org');
+      var active = document.querySelector('.v2acct-tab.on');
+      var k = active ? active.dataset.tab : 'login';
+      var pane = document.querySelector('.v2acct-pane[data-tab="' + k + '"]');
+      if (!pane) return;
+      var msg = pane.querySelector('.v2acct-msg');
+      var btn = pane.querySelector('.v2acct-btn');
+      function fail(t) { if (msg) { msg.textContent = t; msg.className = 'v2acct-msg'; } if (btn) btn.disabled = false; }
+      if (msg) { msg.textContent = ''; msg.className = 'v2acct-msg'; }
+      if (btn) btn.disabled = true;
+      var body = {};
+      if (k === 'login') {
+        body.email = (pane.querySelector('input[name="email"]').value || '').trim();
+        body.password = pane.querySelector('input[name="password"]').value || '';
+        if (!body.email || !body.password) { fail('请输入邮箱和密码'); return; }
+      } else if (k === 'register') {
+        body.email = (pane.querySelector('input[name="email"]').value || '').trim();
+        body.password = pane.querySelector('input[name="password"]').value || '';
+        var p2 = pane.querySelector('input[name="password2"]').value || '';
+        if (!body.email || !body.password) { fail('请输入邮箱和密码'); return; }
+        if (body.password.length < 8) { fail('密码至少需要 8 位'); return; }
+        if (body.password !== p2) { fail('两次输入的密码不一致'); return; }
+      } else {
+        body.recovery = (pane.querySelector('input[name="recovery"]').value || '').trim();
+        if (!body.recovery) { fail('请输入恢复码'); return; }
+      }
+      try {
+        var r = await fetch('/api/auth/' + k, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        var j = await r.json().catch(function () { return {}; });
+        if (!j.ok) { fail(j.reason || ('操作失败 (' + r.status + ')')); return; }
+        window.v2authUser = (j.data && j.data.user) || null;
+        var recovery = k === 'register' ? (j.data && j.data.recovery) : '';
+        window.v2acctRenderUser(recovery, k === 'register' ? '注册成功，请立即保存下面的恢复码（只显示一次）。' : (k === 'recover' ? '恢复码验证成功。' : '登录成功。'));
+      } catch (err) { fail('网络错误：' + (err && err.message ? err.message : '请稍后重试')); }
+    };
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+    window.v2acctRenderUser = function (recovery, message) {
+      var wrap = document.getElementById('v2acctWrap');
+      if (!wrap) return;
+      var u = window.v2authUser || {};
+      var initial = (u.email || '?').slice(0, 1).toUpperCase();
+      var h = '<div class="v2chg-box v2acct"><div class="v2acct-h"><h2>个人中心</h2><button class="v2chg-x v2acct-x" type="button" aria-label="关闭">×</button></div>' +
+        '<div class="v2acct-user"><div class="v2acct-avatar">' + escHtml(initial) + '</div><div><div class="v2acct-email">' + escHtml(u.email || '') + '</div><div class="v2acct-sub">已登录 · 账号由本站 Cloudflare 提供</div></div></div>' +
+        (message ? '<p class="v2acct-hint" style="margin-top:10px">' + escHtml(message) + '</p>' : '') +
+        (recovery ? '<div class="v2acct-rec">恢复码：' + escHtml(recovery) + '</div><p class="v2acct-hint">请立即保存；忘记密码时用恢复码登录（只显示这一次）。</p>' : '') +
+        '<div class="v2acct-row"><button class="v2acct-btn sec" type="button" onclick="v2acctLogout()">退出登录</button><button class="v2acct-btn" type="button" onclick="document.getElementById(\'v2acctWrap\').remove()">关闭</button></div>' +
+        '<div class="v2acct-foot">账号数据存于本站自己的 Cloudflare KV，密码以 PBKDF2 哈希保存，不保存明文。</div></div>';
+      wrap.innerHTML = h;
+    };
+    window.v2acctLogout = async function () {
+      try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+      window.v2authUser = null;
+      var w = document.getElementById('v2acctWrap'); if (w) w.remove();
+      window.v2openAccount();
+      if (window.toast) toast('已退出登录');
+    };
+    window.v2authMe = async function () {
+      try {
+        var r = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        var j = await r.json();
+        window.v2authUser = j && j.ok && j.data ? j.data.user : null;
+      } catch (e) {}
+      return window.v2authUser;
     };
     window.v2openAccount = function (ev) {
       if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -456,13 +568,15 @@
       Object.keys(panes).forEach(function (k) {
         h += '<div class="v2acct-pane" data-tab="' + k + '"' + (k === 'login' ? '' : ' style="display:none"') + '>' + panes[k] + '</div>';
       });
-      h += '<div class="v2acct-foot">原站账号接入 Cloudflare 验证，本镜像不保存邮箱密码；登录、注册、恢复码与跨设备同步请前往 <a href="https://ltxlib.dpdns.org/" target="_blank" rel="noopener">ltxlib.dpdns.org</a>。</div></div>';
+      h += '<div class="v2acct-foot">账号由本站自己的 Cloudflare Pages Functions + KV 提供；密码只保存 PBKDF2 哈希，不保存明文。注册后会生成一个只显示一次的恢复码。</div></div>';
       wrap.innerHTML = h;
       function close() { wrap.remove(); window.removeEventListener('keydown', onkey); }
       function onkey(e) { if (e.key === 'Escape') close(); }
       wrap.addEventListener('click', function (e) { if (e.target === wrap || (e.target.closest && e.target.closest('.v2acct-x'))) close(); });
       window.addEventListener('keydown', onkey);
       document.body.appendChild(wrap);
+      if (window.v2authUser) window.v2acctRenderUser('', '');
     };
+    setTimeout(function () { if (window.v2authMe) window.v2authMe(); }, 1000);
   })();
 })();

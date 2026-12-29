@@ -58,6 +58,179 @@ async function listItems(KV, prefix) {
   return items;
 }
 
+// ---------- auth: own Cloudflare KV account system (email + password + recovery code) ----------
+const AUTH_SID = 'ltx_sid';
+const AUTH_TTL = 60 * 60 * 24 * 30;
+const AUTH_ITERS = 100000;
+
+function authB64uFromBytes(bytes) {
+  let s = '';
+  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function authBytesFromB64u(v) {
+  let s = String(v || '').replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function authPasswordHash(password, saltBytes, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: Number(iterations) || AUTH_ITERS, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+async function authShaB64(text) {
+  return authB64uFromBytes(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+}
+
+function authCookie(request, name) {
+  const raw = request.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return '';
+}
+
+function authCookieHeader(name, value, maxAge, secure) {
+  return name + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : '');
+}
+
+function authWithCookie(data, status, cookie) {
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...CORS,
+  };
+  if (cookie) headers['Set-Cookie'] = cookie;
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function authNormEmail(v) {
+  return String(v == null ? '' : v).trim().toLowerCase();
+}
+
+function authValidEmail(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 120;
+}
+
+function authNormRecovery(v) {
+  return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function authMakeRecovery() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const rnd = crypto.getRandomValues(new Uint8Array(24));
+  let s = '';
+  for (const n of rnd) s += abc[n % abc.length];
+  return s.replace(/(.{4})(?=.)/g, '$1-');
+}
+
+function authPublicUser(u) {
+  return { email: u.email, created_at: u.created_at || null };
+}
+
+async function authSession(KV, email) {
+  const token = authB64uFromBytes(crypto.getRandomValues(new Uint8Array(32)));
+  await KV.put('auth:sess:' + token, JSON.stringify({ email, exp: Date.now() + AUTH_TTL * 1000 }), { expirationTtl: AUTH_TTL });
+  return token;
+}
+
+async function authRoute(path, method, request, env, KV, url) {
+  if (path.indexOf('/api/auth/') !== 0) return null;
+  const secure = url.protocol === 'https:';
+  const setSid = (token) => authCookieHeader(AUTH_SID, token, AUTH_TTL, secure);
+  const clearSid = () => authCookieHeader(AUTH_SID, '', 0, secure);
+
+  if (path === '/api/auth/me' && method === 'GET') {
+    const sid = authCookie(request, AUTH_SID);
+    if (!sid) return json({ ok: true, data: { user: null } });
+    const sess = await KV.get('auth:sess:' + sid, 'json');
+    if (!sess || !sess.email || Number(sess.exp) <= Date.now()) {
+      if (sess) await KV.delete('auth:sess:' + sid);
+      return json({ ok: true, data: { user: null } });
+    }
+    const u = await KV.get('auth:user:' + sess.email, 'json');
+    return json({ ok: true, data: { user: u ? authPublicUser(u) : null } });
+  }
+
+  if (path === '/api/auth/register' && method === 'POST') {
+    const b = await readJSON(request);
+    const email = authNormEmail(b.email);
+    const password = String(b.password == null ? '' : b.password);
+    if (!authValidEmail(email)) return err('请输入有效的邮箱地址', 400);
+    if (password.length < 8) return err('密码至少需要 8 位', 400);
+    if (password.length > 200) return err('密码过长', 400);
+    if (await KV.get('auth:user:' + email)) return err('该邮箱已注册，请直接登录', 409);
+
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const hash = await authPasswordHash(password, salt, AUTH_ITERS);
+    const recovery = authMakeRecovery();
+    const recCode = authNormRecovery(recovery);
+    const recHash = await authShaB64('ltx-recovery-v1:' + recCode);
+    const user = {
+      email,
+      salt: authB64uFromBytes(salt),
+      hash: authB64uFromBytes(hash),
+      iters: AUTH_ITERS,
+      created_at: new Date().toISOString(),
+      recovery_hash: recHash,
+    };
+    await KV.put('auth:user:' + email, JSON.stringify(user));
+    await KV.put('auth:rec:' + recHash, email);
+    const token = await authSession(KV, email);
+    return authWithCookie({ ok: true, data: { user: authPublicUser(user), recovery } }, 200, setSid(token));
+  }
+
+  if (path === '/api/auth/login' && method === 'POST') {
+    const b = await readJSON(request);
+    const email = authNormEmail(b.email);
+    const password = String(b.password == null ? '' : b.password);
+    if (!authValidEmail(email) || !password) return err('请输入邮箱和密码', 400);
+    const u = await KV.get('auth:user:' + email, 'json');
+    if (!u) return err('邮箱或密码错误', 401);
+    let got;
+    try { got = await authPasswordHash(password, authBytesFromB64u(u.salt), u.iters); } catch (e) { return err('邮箱或密码错误', 401); }
+    const want = authBytesFromB64u(u.hash);
+    let diff = got.length === want.length ? 0 : 1;
+    for (let i = 0; i < Math.min(got.length, want.length); i++) diff |= got[i] ^ want[i];
+    if (diff !== 0) return err('邮箱或密码错误', 401);
+    const token = await authSession(KV, email);
+    return authWithCookie({ ok: true, data: { user: authPublicUser(u) } }, 200, setSid(token));
+  }
+
+  if (path === '/api/auth/recover' && method === 'POST') {
+    const b = await readJSON(request);
+    const code = authNormRecovery(b.recovery || b.code);
+    if (!code) return err('请输入恢复码', 400);
+    const recHash = await authShaB64('ltx-recovery-v1:' + code);
+    const email = await KV.get('auth:rec:' + recHash);
+    if (!email) return err('恢复码无效', 400);
+    const u = await KV.get('auth:user:' + email, 'json');
+    if (!u) return err('账号不存在', 404);
+    const token = await authSession(KV, email);
+    return authWithCookie({ ok: true, data: { user: authPublicUser(u) } }, 200, setSid(token));
+  }
+
+  if (path === '/api/auth/logout' && method === 'POST') {
+    const sid = authCookie(request, AUTH_SID);
+    if (sid) await KV.delete('auth:sess:' + sid);
+    return authWithCookie({ ok: true, data: { ok: true } }, 200, clearSid());
+  }
+
+  return err('not found', 404);
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -71,6 +244,9 @@ export async function onRequest(context) {
   if (!KV) return err('kv binding missing', 500);
 
   try {
+    const authRes = await authRoute(path, method, request, env, KV, url);
+    if (authRes) return authRes;
+
     if (path === '/api/status' && method === 'GET') {
       const c = await listKeys(KV, 'comment:');
       const s = await listKeys(KV, 'submission:');
