@@ -149,7 +149,7 @@
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
       '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
-      '<a class="v2tn v2tn-round" href="/" title="我的（前往完整版）">' + user + '</a>';
+      '<button class="v2tn v2tn-round" type="button" title="个人中心" onclick="v2openAccount(event)">' + user + '</button>';
     head.appendChild(nav);
   }
   var side = document.querySelector('.ssr-side-input');
@@ -392,6 +392,75 @@
       function close() { wrap.remove(); window.removeEventListener('keydown', onkey); }
       function onkey(e) { if (e.key === 'Escape') close(); }
       wrap.addEventListener('click', function (e) { if (e.target === wrap || (e.target.closest && e.target.closest('.v2chg-x'))) close(); });
+      window.addEventListener('keydown', onkey);
+      document.body.appendChild(wrap);
+    };
+  })();
+  (function () {
+    var s = document.createElement('style');
+    s.textContent = '.v2acct{width:min(380px,100%)!important;padding-top:20px}' +
+      '.v2acct-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}' +
+      '.v2acct-h h2{font-size:16px;margin:0;font-weight:700;color:#f2f2f5}' +
+      '.v2acct-tabs{display:flex;gap:4px;background:#14161b;border-radius:999px;padding:4px;margin-bottom:16px}' +
+      '.v2acct-tab{flex:1;border:0;background:transparent;color:#aeb1bb;padding:8px 0;border-radius:999px;font-size:13px;cursor:pointer}' +
+      '.v2acct-tab.on{background:#2b2e37;color:#fff;font-weight:600}' +
+      '.v2acct-pane{display:flex;flex-direction:column;gap:10px}' +
+      '.v2acct-f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b6b9c3}' +
+      '.v2acct-f input{height:40px;border-radius:10px;border:1px solid #343742;background:#111319;color:#e8e8ed;padding:0 12px;font-family:inherit;font-size:13px;outline:none}' +
+      '.v2acct-f input:focus{border-color:#4b7dff}' +
+      '.v2acct-lbl{display:flex;justify-content:space-between;align-items:center}' +
+      '.v2acct-lbl span{color:#6d95ff;font-size:11.5px}' +
+      '.v2acct-hint{font-size:11.5px;color:#868995;margin:0}' +
+      '.v2acct-btn{height:40px;border-radius:10px;border:0;background:#3f6fff;color:#fff;font-weight:700;font-size:13px;cursor:pointer;margin-top:5px}' +
+      '.v2acct-btn:hover{background:#5683ff}' +
+      '.v2acct-foot{font-size:11px;line-height:1.6;color:#858894;border-top:1px solid #2b2e37;margin-top:16px;padding-top:12px}' +
+      '.v2acct-foot a{color:#7b9dff}' +
+      'html[data-theme="light"] .v2acct-h h2{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2acct-tabs{background:#eef0f4}' +
+      'html[data-theme="light"] .v2acct-tab.on{background:#fff;color:#111;box-shadow:0 1px 3px rgba(0,0,0,.12)}' +
+      'html[data-theme="light"] .v2acct-f input{background:#fff;border-color:#d8dbe3;color:#222}' +
+      'html[data-theme="light"] .v2acct-foot{border-color:#e1e3e9;color:#777}';
+    document.head.appendChild(s);
+    var panes = {
+      login: '<label class="v2acct-f">邮箱<input type="email" autocomplete="email" placeholder="name@example.com"></label>' +
+        '<label class="v2acct-f"><span class="v2acct-lbl">密码<span>忘记密码?</span></span><input type="password" autocomplete="current-password" placeholder="输入密码"></label>' +
+        '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">登录</button>',
+      register: '<label class="v2acct-f">邮箱<input type="email" autocomplete="email" placeholder="name@example.com"></label>' +
+        '<label class="v2acct-f">密码<input type="password" autocomplete="new-password" placeholder="设置 8 位以上密码"></label>' +
+        '<label class="v2acct-f">确认密码<input type="password" autocomplete="new-password" placeholder="再次输入密码"></label>' +
+        '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">注册</button>',
+      recovery: '<label class="v2acct-f"><input name="recovery" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx-xx"></label>' +
+        '<p class="v2acct-hint">使用恢复码，自动合并本机或云端数据</p>' +
+        '<button class="v2acct-btn" type="button" onclick="v2acctSubmit(event)">使用</button>'
+    };
+    window.v2acctTab = function (btn, k) {
+      document.querySelectorAll('.v2acct-tab').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === k); });
+      document.querySelectorAll('.v2acct-pane').forEach(function (p) { p.style.display = p.dataset.tab === k ? '' : 'none'; });
+    };
+    window.v2acctSubmit = function (e) {
+      if (e) e.preventDefault();
+      if (window.toast) toast('本站是镜像：不保存账号密码。登录 / 注册请前往原站 ltxlib.dpdns.org');
+    };
+    window.v2openAccount = function (ev) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      var old = document.getElementById('v2acctWrap');
+      if (old) { old.remove(); return; }
+      var oldc = document.getElementById('v2chgWrap'); if (oldc) oldc.remove();
+      var wrap = document.createElement('div');
+      wrap.id = 'v2acctWrap'; wrap.className = 'v2chg-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '个人中心');
+      var h = '<div class="v2chg-box v2acct"><div class="v2acct-h"><h2>个人中心</h2><button class="v2chg-x v2acct-x" type="button" aria-label="关闭">×</button></div>' +
+        '<div class="v2acct-tabs"><button class="v2acct-tab on" type="button" data-tab="login" onclick="v2acctTab(this,\'login\')">登录</button>' +
+        '<button class="v2acct-tab" type="button" data-tab="register" onclick="v2acctTab(this,\'register\')">注册</button>' +
+        '<button class="v2acct-tab" type="button" data-tab="recovery" onclick="v2acctTab(this,\'recovery\')">恢复码</button></div>';
+      Object.keys(panes).forEach(function (k) {
+        h += '<div class="v2acct-pane" data-tab="' + k + '"' + (k === 'login' ? '' : ' style="display:none"') + '>' + panes[k] + '</div>';
+      });
+      h += '<div class="v2acct-foot">原站账号接入 Cloudflare 验证，本镜像不保存邮箱密码；登录、注册、恢复码与跨设备同步请前往 <a href="https://ltxlib.dpdns.org/" target="_blank" rel="noopener">ltxlib.dpdns.org</a>。</div></div>';
+      wrap.innerHTML = h;
+      function close() { wrap.remove(); window.removeEventListener('keydown', onkey); }
+      function onkey(e) { if (e.key === 'Escape') close(); }
+      wrap.addEventListener('click', function (e) { if (e.target === wrap || (e.target.closest && e.target.closest('.v2acct-x'))) close(); });
       window.addEventListener('keydown', onkey);
       document.body.appendChild(wrap);
     };
