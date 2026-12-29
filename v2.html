@@ -363,14 +363,14 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 <a class="v2cover" href="https://javdb.com/v/r3mOqz" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="/api/img?w=360&amp;h=500&amp;u=https%3A%2F%2Fc0.jdbstatic.com%2Fcovers%2Fr3%2Fr3mOqz.jpg" alt="SONE-097 大屈辱ネトラレトラウマレベルで嫌いな元彼に媚薬飲まされキモいSEXで何十回もイカされる私 凪ひかる 生写真3枚付き" loading="lazy" decoding="async"><span class="ssr-code">SONE-097</span><span class="ssr-score">★ 4.96</span></div></a>
 <div class="ssr-body"><h2 class="ssr-title">大屈辱ネトラレトラウマレベルで嫌いな元彼に媚薬飲まされキモいSEXで何十回もイカされる私 凪ひかる 生写真3枚付き</h2><div class="ssr-meta">有栖花あか · 2024-04-10</div><div class="ssr-acts"><button class="v2btn cbtn" type="button" onclick="copyLink(this,event)">✎ 复制 ed2k · 12.1G</button><button class="v2btn abtn" type="button" onclick="addDl(this,event)">＋ 添加下载</button></div></div></article>
 </section>
-<div class="v2note">本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页预览</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 14230 条库，更新于 2026-12-29T02:46:10.000Z。显示 <b id="shown">14230</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选仍在 <a href="/?status=ok">旧版首页</a>。 </div>
+<div class="v2note">本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页预览</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 14230 条库，更新于 2026-12-29T02:46:10.000Z。显示 <b id="shown">14230</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。 </div>
 </main></div></div>
 
 <script>
 (function(){
   let toastTimer=0;
   function toast(m){ let t=document.getElementById('v2toast'); if(!t){t=document.createElement('div');t.id='v2toast';t.className='v2toast';document.body.appendChild(t);} t.textContent=m; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2600); }
-  let state={q:'',status:'all',actor:'',period:'all',view:'',page:1};
+  let state={q:'',status:'all',actor:'',period:'all',view:'',page:1,subOnly:false};
   function apply(){
     let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
     let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
@@ -388,6 +388,7 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
       if(ok && state.view==='want' && !wants.has(el.dataset.code)) ok=false;
       if(ok && state.view!=='fav' && P.hideFavorites && favs.has(el.dataset.code)) ok=false;
       if(ok && state.view!=='want' && P.hideDownloaded && hd.has(el.dataset.code)) ok=false;
+      if(ok && state.subOnly && el.dataset.sub!=='1') ok=false;
       if(ok) matched.push(el);
     });
     let total=matched.length;
@@ -455,6 +456,6 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 })();
 </script>
 
-<script src="/v2.js?v=31" defer></script>
+<script src="/v2.js?v=32" defer></script>
 </body>
 </html>

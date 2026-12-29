@@ -28,6 +28,7 @@
     var extra = '<span class="v2added" data-ts="' + added + '"></span>';
     if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
     extra += '<span class="v2dlink"><a href="#" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code);return false">详情</a></span>';
+    extra += '<span class="v2dlink"><a href="#" class="v2wantlnk" onclick="v2want(event,this);return false">＋ 想看</a></span>';
     var act;
     if (link) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
@@ -40,7 +41,7 @@
       '" data-added="' + (Number(it.added_at) || 0) + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
       '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
-      '" data-size="' + (Number(it.size) || 0) + '">' +
+      '" data-size="' + (Number(it.size) || 0) + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
       '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
@@ -67,10 +68,11 @@
       if (!grid) return;
       grid.innerHTML = arr.map(cardHtml).join('');
       if (window.v2syncFav) window.v2syncFav();
+      if (window.v2syncWant) window.v2syncWant();
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
-      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选仍在 <a href="/?status=ok">旧版首页</a>。';
+      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
       if (window.v2applyPrefs) { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
@@ -102,6 +104,28 @@
     localStorage.setItem('v2.favs', JSON.stringify(Array.from(f)));
     window.v2syncFav();
     if (window.__v2apply) window.__v2apply();
+  };
+  window.v2syncWant = function () {
+    var s = new Set();
+    try { var a = JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(a)) s = new Set(a); } catch (e) {}
+    document.querySelectorAll('.v2wantlnk').forEach(function (b) {
+      var c = b.closest('.v2card'); if (!c) return;
+      var on = s.has(c.dataset.code);
+      b.textContent = on ? '✓ 已想看' : '＋ 想看';
+      b.title = on ? '取消想看' : '加入想看';
+    });
+  };
+  window.v2want = function (ev, a) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = a && a.closest ? a.closest('.v2card') : null; if (!card) return;
+    var s = new Set();
+    try { var r = JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(r)) s = new Set(r); } catch (e) {}
+    var on = !s.has(card.dataset.code);
+    if (on) s.add(card.dataset.code); else s.delete(card.dataset.code);
+    localStorage.setItem('ltx.want', JSON.stringify(Array.from(s)));
+    window.v2syncWant();
+    if (window.__v2state && window.__v2state.view === 'want' && window.__v2apply) window.__v2apply();
+    if (window.toast) window.toast((on ? '已加入想看：' : '已移出想看：') + card.dataset.code);
   };
 })();
 
@@ -315,11 +339,13 @@
     '<button type="button" class="v2qq" data-q="recommend" onclick="v2quick(this)" title="恢复原站推荐顺序">推荐</button>' +
     '<button type="button" class="v2qq" data-q="random" onclick="v2quick(this)" title="随机排序">随机</button>' +
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
+    '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
     '<button type="button" class="v2qq" data-q="multi" onclick="v2quick(this)" title="多选（开发中）">多选</button>';
   if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap); else head.appendChild(q);
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
+    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
     if (k === 'multi') { if (window.toast) toast('多选批量操作还在开发中，先用搜索 / 左侧女优筛选'); return; }
     if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
     else if (k === 'recommend') window.v2sortCards('rank');
