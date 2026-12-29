@@ -1498,6 +1498,9 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   parseURL();
   window.__v2filter=state.filter;
   syncURLUI();
+  function applyFromURL(){ parseURL(); window.__v2filter=state.filter; syncURLUI(); if(window.__v2apply) window.__v2apply(); }
+  window.addEventListener('popstate', applyFromURL);
+  window.addEventListener('hashchange', applyFromURL);
   function applyDom(){
     let favs=new Set(readFavs());
     let dismissed=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.dismissed')||'[]'); if(Array.isArray(a)) dismissed=new Set(a); }catch(e){}
