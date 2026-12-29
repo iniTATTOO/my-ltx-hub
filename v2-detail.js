@@ -184,6 +184,135 @@
     return (it && (it.cover || it.shot)) || '';
   }
   function titleOf(it) { return it.title_zh || it.title || it.code || ''; }
+  function iconSvg(name, size, fill) {
+    return '<svg data-v-225cf96a="" data-v-b9c3591b="" class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use data-v-225cf96a="" href="#i-' + name + '"></use></svg>';
+  }
+  function fmtVotes(n) {
+    n = Number(n) || 0;
+    if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w';
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  }
+  function phParts(codeRaw) {
+    var c = String(codeRaw || '');
+    var d = c.lastIndexOf('-');
+    return { prefix: d > 0 ? c.slice(0, d) : c, num: d > 0 ? c.slice(d + 1) : '' };
+  }
+  function fmtAgo(v) {
+    var t = typeof v === 'number' ? v : Date.parse(String(v || ''));
+    if (!t || isNaN(t)) return '';
+    var d = Math.max(0, Date.now() - t);
+    if (d < 60000) return '刚刚';
+    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
+    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
+    return Math.floor(d / 86400000) + ' 天前';
+  }
+  function addedMs(it) {
+    var t = it && it.added_at;
+    if (typeof t === 'number') return t;
+    var p = Date.parse(String(t || ''));
+    return isNaN(p) ? 0 : p;
+  }
+  // Same tiling math as the original ShotGallery (bx in index--Tv_3Jc3.js).
+  function tilesFor(w, h) {
+    w = Number(w); h = Number(h);
+    if (!(w > 0 && h > 0)) return [];
+    var S = 1200, top = 88, gap = 2, padX = 1.5, left = 1, minW = 3, bot = 2.5, A = 16 / 9;
+    var n = w / S;
+    var r = Math.round(top * n);
+    var i = h - r;
+    if (i < 100) return [];
+    var half = w / 2;
+    var slot = (w - 2 * n) / 2 / A + padX * n;
+    var rows = Math.max(1, Math.round(i / slot));
+    if (rows < 2 && i / w < 0.7) return [];
+    var ch = i / rows;
+    var l = left * n, u = minW * n, d = bot * n;
+    var fw = half - l - u, fh = ch - d * 2;
+    if (fw <= 20 || fh <= 20) return [];
+    var tw = fw / w, ar = fw / fh;
+    var out = [];
+    for (var row = 0; row < rows; row++) {
+      var y = (r + row * ch + d) / h;
+      for (var col = 0; col < 2; col++) {
+        var x = (col === 0 ? l : col * half + u) / w;
+        out.push({ index: out.length, x: x, y: y, w: tw, ar: ar });
+      }
+    }
+    return out;
+  }
+  function openLightbox(src, alt) {
+    if (!src) return;
+    var old = document.getElementById('v2dpLightbox'); if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'v2dpLightbox';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.92);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:36px 16px;cursor:zoom-out';
+    var img = document.createElement('img');
+    img.src = src; img.alt = alt || '';
+    img.style.cssText = 'max-width:min(1200px,100%);height:auto;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.6);display:block';
+    ov.appendChild(img);
+    ov.addEventListener('click', function () { ov.remove(); });
+    document.body.appendChild(ov);
+  }
+  var galleryState = { shot: '', tiles: [], expanded: false };
+  function renderGallery() {
+    var host = document.getElementById('v2dpGallery');
+    if (!host) return;
+    var tiles = galleryState.tiles || [];
+    if (!tiles.length) { host.innerHTML = '<div class="v2dp-empty">暂无预览截图。</div>'; return; }
+    var shown = galleryState.expanded ? tiles : tiles.slice(0, 12);
+    var html = '<div class="gal-grid">';
+    for (var i = 0; i < shown.length; i++) {
+      var t = shown[i];
+      var full = !!t.full;
+      html += '<button class="gal-tile" type="button" onclick="v2dpGalOpen(' + i + ')" aria-label="第 ' + (i + 1) + ' / ' + tiles.length + ' 张预览图">' +
+        '<span class="gal-frame" style="aspect-ratio:' + (full ? (t.ar || 1.78) : t.ar) + ' / 1;">' +
+        '<img src="' + esc(galleryState.shot) + '" alt="" decoding="async" referrerpolicy="no-referrer" style="' + (full ? 'width:100%;height:auto;' : ('width:' + (100 / t.w) + '%;height:auto;transform:translate3d(-' + (t.x * 100) + '%, -' + (t.y * 100) + '%, 0);')) + '"></span>' +
+        '<span class="gal-badge" aria-hidden="true">' + (i + 1) + '</span>' +
+        '<span class="gal-zoom" aria-hidden="true">' + iconSvg('zoomIn', 14) + '</span>' +
+      '</button>';
+    }
+    html += '</div>';
+    if (tiles.length > 12) {
+      html += '<div class="gal-more-row"><button class="gal-more-btn" type="button" aria-expanded="' + (galleryState.expanded ? 'true' : 'false') + '" onclick="v2dpGalMore(this)">' + iconSvg('arrowDown', 13) + '<span>' + (galleryState.expanded ? '收起' : ('展开全部 ' + tiles.length + ' 张')) + '</span></button></div>';
+    }
+    host.innerHTML = html;
+    host.setAttribute('data-v-d9ad5bdf', '');
+    Array.prototype.forEach.call(host.querySelectorAll('*'), function (el) { el.setAttribute('data-v-d9ad5bdf', ''); });
+    var cnt = document.getElementById('v2dpGalCount');
+    if (cnt) cnt.textContent = String(tiles.length);
+  }
+  window.v2dpGalMore = function () {
+    galleryState.expanded = !galleryState.expanded;
+    renderGallery();
+  };
+  window.v2dpGalOpen = function (i) {
+    openLightbox(galleryState.shot, '预览截图 ' + (i + 1));
+  };
+  function initGallery(it) {
+    galleryState = { shot: it.shot || '', tiles: [], expanded: false };
+    var host = document.getElementById('v2dpGallery');
+    var cnt = document.getElementById('v2dpGalCount');
+    if (!it.shot) {
+      if (host) host.innerHTML = '<div class="v2dp-empty">暂无预览截图。</div>';
+      if (cnt) cnt.textContent = '0';
+      return;
+    }
+    if (host) host.innerHTML = '<div class="v2dp-loading">预览截图加载中…</div>';
+    var im = new Image();
+    im.onload = function () {
+      var ts = tilesFor(im.naturalWidth, im.naturalHeight);
+      if (!ts.length) ts = [{ index: 0, x: 0, y: 0, w: 1, ar: im.naturalWidth / (im.naturalHeight || 1), full: true }];
+      galleryState.tiles = ts;
+      renderGallery();
+    };
+    im.onerror = function () {
+      if (host) host.innerHTML = '<div class="v2dp-empty">预览截图加载失败。</div>';
+      if (cnt) cnt.textContent = '0';
+    };
+    im.referrerPolicy = 'no-referrer';
+    im.src = it.shot;
+  }
   function linkLine(it, u) {
     var label = u.indexOf('ed2k://') === 0 ? 'ED2K' : (u.indexOf('magnet:') === 0 ? '磁力' : '链接');
     return label;
@@ -242,6 +371,7 @@
 
   var CSS = [
     'html[data-route="detail"] .ssr-layout{display:none}',
+    'html[data-route="detail"] .ssr-head .v2sortgroup{display:none!important}',
     'html[data-route="detail"] .ssr-head{position:sticky;top:0;z-index:40}',
     '.v2dp{max-width:1180px;margin:0 auto;padding:22px 26px 72px;box-sizing:border-box;color:#e8e8ee}',
     '.v2dp-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;font-size:13px;color:#8c90a0}',
@@ -379,7 +509,7 @@
     return rows.join('');
   }
 
-  function renderPage(it) {
+  function renderPageOld(it) {
     current = it;
     document.title = (it.code ? it.code + ' · ' : '') + (titleOf(it).slice(0, 48) || '详情') + ' - Jasna-LTX 资源库';
     var title = titleOf(it);
@@ -484,7 +614,7 @@
     initComments();
   }
 
-  function refreshSimilar() {
+  function refreshSimilarOld() {
     if (!current) return;
     var sec = document.getElementById('v2dpSimilarSec');
     if (!sec) return;
@@ -498,11 +628,259 @@
     })();
   }
 
+  window.v2dpActorSearch = function (btn) {
+    var name = btn && btn.getAttribute('data-actor') || '';
+    if (name) location.href = '/?q=' + encodeURIComponent(name);
+  };
+  window.v2dpActorPref = function (ev, btn, kind) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var name = btn && btn.getAttribute('data-actor') || '';
+    var key = kind === 'block' ? 'v2.actorBlocks' : 'v2.actorFavs';
+    var arr = [];
+    try { arr = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
+    if (!Array.isArray(arr)) arr = [];
+    var on = arr.indexOf(name) < 0;
+    if (on) arr.push(name); else arr = arr.filter(function (x) { return x !== name; });
+    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e2) {}
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.classList.toggle('on', on);
+    toast(kind === 'block' ? ((on ? '已标记屏蔽：' : '已取消屏蔽：') + name) : ((on ? '已收藏女优：' : '已取消收藏女优：') + name));
+  };
+  function simCardsHtml(similar) {
+    if (!similar || !similar.length) return '';
+    if (window.v2cardHtml) return similar.map(function (c) { return window.v2cardHtml(c); }).join('');
+    return simGridHtml(similar);
+  }
+  function renderPage(it) {
+    current = it;
+    var code = String(it.code || routeCode || '');
+    var title = titleOf(it);
+    var orig = (it.title && it.title_zh && it.title !== it.title_zh) ? it.title : '';
+    document.title = (code ? code + ' · ' : '') + (title.slice(0, 48) || '详情') + ' - Jasna-LTX 资源库';
+    var cover = coverFor(it, 900) || it.cover || it.shot || '';
+    var fallback = it.cover || it.shot || '';
+    var actors = Array.isArray(it.actors) ? it.actors : [];
+    var resList = resourceList(it);
+    var score = num(it.score), votes = num(it.votes), raw = it.rawScore;
+    var added = addedMs(it);
+    var favs = [], actFavs = [], actBlocks = [], dismissed = [];
+    try { favs = JSON.parse(localStorage.getItem('v2.favs') || '[]'); } catch (e) {}
+    try { actFavs = JSON.parse(localStorage.getItem('v2.actorFavs') || '[]'); } catch (e) {}
+    try { actBlocks = JSON.parse(localStorage.getItem('v2.actorBlocks') || '[]'); } catch (e) {}
+    try { dismissed = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
+    if (!Array.isArray(favs)) favs = [];
+    if (!Array.isArray(actFavs)) actFavs = [];
+    if (!Array.isArray(actBlocks)) actBlocks = [];
+    if (!Array.isArray(dismissed)) dismissed = [];
+    var favOn = favs.indexOf(code) >= 0;
+    var ph = phParts(code);
+    var scoreTip = '综合分结合人数、入库时间、状态、评论热度与片单收录（待确认降权）。';
+    if (raw != null) scoreTip += 'javdb 原始 ' + (typeof raw === 'number' ? raw.toFixed(2) : raw) + ' 分（' + votes + ' 人）';
+    var actorsHtml = actors.map(function (a) {
+      var first = String(a || '').slice(0, 1);
+      var isFav = actFavs.indexOf(a) >= 0;
+      var isBlock = actBlocks.indexOf(a) >= 0;
+      return '<span class="actor-chip" data-v-b9c3591b="">' +
+        '<button class="actor-chip-main" data-v-b9c3591b="" type="button" lang="ja" data-actor="' + esc(a) + '" onclick="v2dpActorSearch(this)">' +
+          '<span data-v-d988f14f="" data-v-b9c3591b="" class="avatar" aria-hidden="true" style="width:22px;height:22px;font-size:10px;"><span data-v-d988f14f="" lang="ja">' + esc(first) + '</span></span>' +
+          '<span data-v-b9c3591b="">' + esc(a) + '</span>' +
+        '</button>' +
+        '<button class="actor-chip-act block' + (isBlock ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isBlock ? 'true' : 'false') + '" title="屏蔽 ' + esc(a) + '" aria-label="屏蔽 ' + esc(a) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'block\')">' + iconSvg('ban', 13) + '</button>' +
+        '<button class="actor-chip-act fav' + (isFav ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isFav ? 'true' : 'false') + '" title="收藏 ' + esc(a) + '" aria-label="收藏 ' + esc(a) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'fav\')">' + iconSvg('star', 13) + '</button>' +
+      '</span>';
+    }).join('');
+    var resBtns = '';
+    for (var ri = 0; ri < resList.length; ri++) {
+      var rr = resList[ri];
+      resBtns += '<button class="res-btn" data-v-b9c3591b="" type="button" data-ri="' + ri + '">' + iconSvg('download', 14) + '<span>复制 ' + esc(rr.type) + (rr.size ? ' · ' + esc(fmtSize(rr.size)) : '') + '</span></button>';
+    }
+    var actionRes = resList.length ? '<div class="resource-acts" data-v-b9c3591b="">' + resBtns + '</div>' : '<p class="resource-empty" data-v-b9c3591b="">暂无可用下载链接</p>';
+    var subLink = '';
+    if (it.subtitle && /^https?:\/\//i.test(String(it.subtitle))) subLink = '<a class="q-btn q-secondary" data-v-b9c3591b="" href="' + esc(it.subtitle) + '" target="_blank" rel="noopener noreferrer" download="">' + iconSvg('download', 14) + '<span data-v-b9c3591b="">下载字幕</span></a>';
+    var javdbLink = '';
+    if (it.url && /^https?:\/\//i.test(String(it.url))) javdbLink = '<a class="q-btn q-secondary" data-v-b9c3591b="" href="' + esc(it.url) + '" target="_blank" rel="noopener noreferrer">' + iconSvg('external', 14) + '<span data-v-b9c3591b="">JavDB 页面</span></a>';
+    var metaFacts = '';
+    if (actors.length) {
+      metaFacts += '<div class="fact-item fact-actors" data-v-b9c3591b=""><dt data-v-b9c3591b="">' + iconSvg('users', 13) + '<span data-v-b9c3591b="">演员</span></dt><dd class="actor-chips" data-v-b9c3591b="">' + actorsHtml + '</dd></div>';
+    }
+    if (it.date) metaFacts += '<div class="fact-item" data-v-b9c3591b=""><dt data-v-b9c3591b="">' + iconSvg('calendar', 13) + '<span data-v-b9c3591b="">发行日期</span></dt><dd class="tabular" data-v-b9c3591b="">' + esc(it.date) + '</dd></div>';
+    if (it.maker) metaFacts += '<div class="fact-item" data-v-b9c3591b=""><dt data-v-b9c3591b="">' + iconSvg('layers', 13) + '<span data-v-b9c3591b="">片商</span></dt><dd data-v-b9c3591b=""><button class="meta-link" data-v-b9c3591b="" type="button" lang="ja" title="筛选片商：' + esc(it.maker) + '" data-maker="' + esc(it.maker) + '" onclick="v2makerFilter(event,this)">' + esc(it.maker) + '</button></dd></div>';
+    if (it.director) metaFacts += '<div class="fact-item" data-v-b9c3591b=""><dt data-v-b9c3591b="">' + iconSvg('user', 13) + '<span data-v-b9c3591b="">导演</span></dt><dd data-v-b9c3591b=""><button class="meta-link" data-v-b9c3591b="" type="button" lang="ja" title="搜索导演「' + esc(it.director) + '」" onclick="location.href=\'/?q=\'+encodeURIComponent(this.textContent)">' + esc(it.director) + '</button></dd></div>';
+    var catalogReady = !!(window.__v2ready && window.__v2items && window.__v2items.length > 1);
+    var similar = catalogReady ? similarFor(it) : [];
+    var simHtml = catalogReady ? (similar.length ? simCardsHtml(similar) : '<div class="v2dp-empty">暂无相似推荐。</div>') : '<div class="v2dp-loading" id="v2dpSimLoading">相似推荐加载中…</div>';
+    var addedIso = added ? new Date(added).toISOString() : '';
+    var html = '<div class="layout subpage" data-v-8a2a0759="" id="v2dpPage"><div class="main" data-v-8a2a0759="">' +
+      '<article class="detail-page" data-v-b9c3591b="">' +
+      '<div class="detail-nav" data-v-b9c3591b=""><div class="nav-left" data-v-b9c3591b=""><button class="pill-btn back-btn" data-v-b9c3591b="" type="button" onclick="location.href=\'/\'">' + iconSvg('chevronLeft', 15) + '<span data-v-b9c3591b="">返回</span></button></div></div>' +
+      '<section class="detail-hero" data-v-b9c3591b="">' +
+        '<div class="hero-media" data-v-b9c3591b=""><div class="poster" data-v-b9c3591b="">' +
+          '<div class="ph" data-v-b9c3591b="" aria-hidden="true"><span data-v-b9c3591b="">' + esc(ph.prefix) + '</span><b data-v-b9c3591b="">' + esc(ph.num) + '</b></div>' +
+          '<button class="poster-btn" data-v-b9c3591b="" type="button" id="v2dpCoverBtn" aria-label="查看 ' + esc(code) + ' 封面">' +
+            '<img id="v2dpCover" data-v-b9c3591b="" src="' + esc(cover) + '" alt="' + esc(title) + '" referrerpolicy="no-referrer" class="in"' + (fallback ? ' data-fb="' + esc(fallback) + '"' : '') + '>' +
+            '<span class="zoom-cue" data-v-b9c3591b="" aria-hidden="true">' + iconSvg('zoomIn', 13) + '<span data-v-b9c3591b="">放大封面</span></span>' +
+          '</button>' +
+        '</div></div>' +
+        '<div class="hero-info" data-v-b9c3591b="">' +
+          '<header class="info-head" data-v-b9c3591b="">' +
+            '<h1 class="detail-title" data-v-b9c3591b="" lang="ja">' + esc(title) + '</h1>' +
+            (orig ? '<p class="orig-title" data-v-b9c3591b="" lang="ja">' + esc(orig) + '</p>' : '') +
+            '<div class="signal-row" data-v-b9c3591b="">' +
+              '<button class="code-pill" data-v-b9c3591b="" type="button" id="v2dpCopyCode" title="复制番号" aria-label="复制番号 ' + esc(code) + '"><span data-v-b9c3591b="">' + esc(code) + '</span>' + iconSvg('copy', 12) + '</button>' +
+              (score ? '<span class="score-pill" data-v-b9c3591b="" title="' + esc(scoreTip) + '">' + iconSvg('star', 13, true) + '<b data-v-b9c3591b="">' + score.toFixed(2) + '</b>' + (votes ? '<small data-v-b9c3591b="">' + esc(fmtVotes(votes)) + '</small>' : '') + '</span>' : '') +
+              '<button class="signal signal-btn" data-v-b9c3591b="" type="button" onclick="document.getElementById(\'detail-comments\').scrollIntoView({behavior:\'smooth\'})">' + iconSvg('message', 13) + '<span data-v-b9c3591b="" id="v2dpCmtSignal">0 条评论</span></button>' +
+              (added ? '<span class="signal" data-v-b9c3591b="">' + iconSvg('clock', 13) + '<time data-v-a23912e4="" data-v-b9c3591b="" class="compact" datetime="' + esc(addedIso) + '">' + esc(fmtAgo(added)) + '</time></span>' : '') +
+            '</div>' +
+          '</header>' +
+          '<div class="action-dock" data-v-b9c3591b="">' +
+            actionRes +
+            '<div class="quick-acts" data-v-b9c3591b="" id="v2dpQuickActs">' +
+              '<button class="q-btn" data-v-b9c3591b="" type="button" id="v2dpFav" aria-pressed="' + (favOn ? 'true' : 'false') + '">' + iconSvg('heart', 14) + '<span data-v-b9c3591b="">' + (favOn ? '已收藏' : '加入收藏') + '</span></button>' +
+              '<button class="q-btn" data-v-b9c3591b="" type="button" id="v2dpAdd">' + iconSvg('download', 14) + '<span data-v-b9c3591b="">添加到下载</span></button>' +
+              '<button class="q-btn" data-v-b9c3591b="" type="button" onclick="location.href=\'/playlist\'" aria-haspopup="dialog">' + iconSvg('listPlus', 14) + '<span data-v-b9c3591b="">添加到片单</span></button>' +
+              '<button class="q-btn" data-v-b9c3591b="" type="button" id="v2dpQuickShot">' + iconSvg('eye', 14) + '<span data-v-b9c3591b="">查看截图</span></button>' +
+              '<button class="q-btn q-more-toggle" data-v-b9c3591b="" type="button" id="v2dpMoreToggle" aria-expanded="false" aria-label="更多操作">' + iconSvg('more', 15) + '</button>' +
+              '<button class="q-btn q-secondary" data-v-b9c3591b="" type="button" id="v2dpQuickSimilar">' + iconSvg('compass', 14) + '<span data-v-b9c3591b="">相似影片</span></button>' +
+              '<button class="q-btn q-secondary q-dismiss" data-v-b9c3591b="" type="button" id="v2dpDismiss" aria-pressed="' + (dismissed.indexOf(code) >= 0 ? 'true' : 'false') + '" title="对 ' + esc(code) + ' 不感兴趣" aria-label="对 ' + esc(code) + ' 不感兴趣">' + iconSvg('ban', 14) + '<span data-v-b9c3591b="">不感兴趣</span></button>' +
+              subLink + javdbLink +
+            '</div>' +
+          '</div>' +
+          '<div class="meta-zone" data-v-b9c3591b=""><dl class="fact-strip" data-v-b9c3591b="">' + metaFacts + '</dl></div>' +
+        '</div>' +
+      '</section>' +
+      '<aside data-v-5154531c="" data-v-b9c3591b="" class="ad-slot ad-slot-top-native ad-slot-collapsed" aria-hidden="true" aria-label="Advertisement"></aside>' +
+      '<section class="detail-section" data-v-b9c3591b="" id="v2dpGallerySec"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">预览截图<span class="sec-count" data-v-b9c3591b="" id="v2dpGalCount">0</span></h2><div class="sec-acts" data-v-b9c3591b=""><button class="sec-btn" data-v-b9c3591b="" type="button" id="v2dpFullShot">' + iconSvg('layers', 14) + '<span data-v-b9c3591b="">完整长图</span></button></div></div>' +
+        '<div data-v-d9ad5bdf="" data-v-b9c3591b="" class="shot-gallery" id="v2dpGallery"></div></section>' +
+      '<section class="detail-section comments-sec" data-v-b9c3591b="" id="detail-comments"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">评论<span class="sec-count" data-v-b9c3591b="" id="v2dpCommentCount">0</span></h2><div class="v2dp-sort" id="v2dpSort"><button type="button" data-sort="hot" class="on">最热</button><button type="button" data-sort="new">最新</button></div></div>' +
+        '<div class="v2dp-compose">' +
+          '<textarea id="v2dpCommentInput" maxlength="500" placeholder="友善交流，理性发言…（最多 500 字，禁止发布链接）" aria-label="发表评论"></textarea>' +
+          '<input id="v2dpHp" class="v2dp-hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+          '<div class="v2dp-compose-foot"><span class="v2dp-hint" id="v2dpCommentHint">0 / 500 · Ctrl + Enter 发送</span><button type="button" class="v2dp-btn primary" id="v2dpCommentSend">发表</button></div>' +
+          '<div class="v2dp-msg" id="v2dpCommentMsg"></div>' +
+        '</div>' +
+        '<div class="v2dp-comment-list" id="v2dpCommentList"><div class="v2dp-loading">评论加载中…</div></div>' +
+      '</section>' +
+      '<section class="detail-section" data-v-b9c3591b="" id="v2dpSimilarSec"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">相似影片</h2><button class="sec-btn" data-v-b9c3591b="" type="button" id="v2dpSimilarAll">' + iconSvg('compass', 14) + '<span data-v-b9c3591b="">查看全部相似</span></button></div>' +
+        '<div class="sim-grid" data-v-b9c3591b="" id="v2dpSimGrid">' + simHtml + '</div></section>' +
+      '</article></div></div>';
+
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'v2dpHost';
+      (document.querySelector('.ssr-app') || document.body).appendChild(root);
+    }
+    root.innerHTML = html;
+    Array.prototype.forEach.call(root.querySelectorAll('*'), function (el) {
+      if (!el.hasAttribute('data-v-b9c3591b')) el.setAttribute('data-v-b9c3591b', '');
+    });
+    var galHost = document.getElementById('v2dpGallery');
+    if (galHost) galHost.setAttribute('data-v-d9ad5bdf', '');
+
+    var coverImg = document.getElementById('v2dpCover');
+    if (coverImg) {
+      coverImg.addEventListener('error', function () {
+        var fb = coverImg.getAttribute('data-fb');
+        if (fb && coverImg.getAttribute('data-fb') !== 'used') {
+          coverImg.setAttribute('data-fb', 'used');
+          coverImg.src = fb;
+        }
+      });
+    }
+    var coverBtn = document.getElementById('v2dpCoverBtn');
+    if (coverBtn) coverBtn.addEventListener('click', function () {
+      openLightbox((coverImg && (coverImg.currentSrc || coverImg.src)) || cover, code + ' 封面');
+    });
+    var addBtn = document.getElementById('v2dpAdd');
+    if (addBtn) addBtn.addEventListener('click', function (ev) {
+      if (window.v2addByCode) window.v2addByCode(code, addBtn, ev);
+      else if (window.toast) toast('下载功能还在加载中，请稍候');
+    });
+    var copyCodeBtn = document.getElementById('v2dpCopyCode');
+    if (copyCodeBtn) copyCodeBtn.addEventListener('click', function () {
+      if (window.v2copyText) window.v2copyText(code).then(function () { toast('已复制番号 ' + code); });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('#v2dpPage .res-btn[data-ri]'), function (b) {
+      b.addEventListener('click', function () {
+        var r = resList[parseInt(b.getAttribute('data-ri'), 10)];
+        if (!r || !r.url) return;
+        if (window.v2copyText) window.v2copyText(r.url).then(function () { toast('已复制资源链接'); });
+      });
+    });
+    var favBtn = document.getElementById('v2dpFav');
+    if (favBtn) favBtn.addEventListener('click', function () {
+      var arr = [];
+      try { arr = JSON.parse(localStorage.getItem('v2.favs') || '[]'); } catch (e) {}
+      if (!Array.isArray(arr)) arr = [];
+      var on = arr.indexOf(code) < 0;
+      if (on) arr.push(code); else arr = arr.filter(function (x) { return x !== code; });
+      try { localStorage.setItem('v2.favs', JSON.stringify(arr)); } catch (e2) {}
+      favBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var sp = favBtn.querySelector('span'); if (sp) sp.textContent = on ? '已收藏' : '加入收藏';
+      if (window.v2syncFav) window.v2syncFav();
+      toast(on ? ('已收藏 ' + code) : ('已取消收藏 ' + code));
+    });
+    var simBtn = document.getElementById('v2dpQuickSimilar');
+    if (simBtn) simBtn.addEventListener('click', function () {
+      var sec = document.getElementById('v2dpSimilarSec'); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    var allSim = document.getElementById('v2dpSimilarAll');
+    if (allSim) allSim.addEventListener('click', function () {
+      var sec = document.getElementById('v2dpSimilarSec'); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    var shotBtn = document.getElementById('v2dpQuickShot');
+    if (shotBtn) shotBtn.addEventListener('click', function () {
+      var sec = document.getElementById('v2dpGallerySec');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (it.shot) openLightbox(it.shot, code + ' 截图');
+    });
+    var moreBtn = document.getElementById('v2dpMoreToggle');
+    if (moreBtn) moreBtn.addEventListener('click', function () {
+      var acts = document.getElementById('v2dpQuickActs');
+      var on = acts && acts.classList.toggle('mob-more-open');
+      moreBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+    var dismissBtn = document.getElementById('v2dpDismiss');
+    if (dismissBtn) dismissBtn.addEventListener('click', function () {
+      var arr = [];
+      try { arr = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
+      if (!Array.isArray(arr)) arr = [];
+      var on = arr.indexOf(code) < 0;
+      if (on) arr.push(code); else arr = arr.filter(function (x) { return x !== code; });
+      try { localStorage.setItem('v2.dismissed', JSON.stringify(arr)); } catch (e2) {}
+      dismissBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      dismissBtn.classList.toggle('on', on);
+      toast(on ? '已标记不感兴趣' : '已取消不感兴趣');
+    });
+    var fullShotBtn = document.getElementById('v2dpFullShot');
+    if (fullShotBtn) fullShotBtn.addEventListener('click', function () {
+      if (it.shot) openLightbox(it.shot, code + ' 完整长图');
+      else toast('暂无预览截图');
+    });
+    initGallery(it);
+    initComments();
+  }
+  function refreshSimilar() {
+    if (!current) return;
+    var grid = document.getElementById('v2dpSimGrid');
+    if (!grid) return;
+    var similar = similarFor(current);
+    grid.innerHTML = similar.length ? simCardsHtml(similar) : '<div class="v2dp-empty">暂无相似推荐。</div>';
+    if (window.v2applyPrefs) { try { window.v2applyPrefs(); } catch (e) {} }
+    if (window.v2syncFav) { try { window.v2syncFav(); } catch (e2) {} }
+  }
+
   // ---- comments ----
   var cState = { items: [], loading: true, error: '', sort: 'hot', posting: false, cooldown: 0, timer: null };
   var client = getClient();
 
-  function cCount() { var el = document.getElementById('v2dpCommentCount'); if (el) el.textContent = String(cState.items.length); }
+  function cCount() {
+    var el = document.getElementById('v2dpCommentCount');
+    if (el) el.textContent = String(cState.items.length);
+    var signal = document.getElementById('v2dpCmtSignal');
+    if (signal) signal.textContent = String(cState.items.length) + ' 条评论';
+    var topCount = document.getElementById('v2dpCmtCountHead');
+    if (topCount) topCount.textContent = String(cState.items.length);
+  }
   function cMsg(text, kind) {
     var el = document.getElementById('v2dpCommentMsg');
     if (!el) return;
