@@ -96,6 +96,10 @@ jobs:
       - name: 生成前端数据分片
         run: python scripts/gen_chunks.py
 
+      - name: 自动抓取缺失的官方干净封面
+        continue-on-error: true
+        run: python scripts/fetch_covers.py --missing
+
       - name: 检查是否有变更
         id: verify
         run: |
