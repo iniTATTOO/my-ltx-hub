@@ -17,12 +17,16 @@ export async function onRequestGet({ request }) {
   const u = new URL(request.url);
   if (u.searchParams.get('u') && u.searchParams.get('raw')) {
     const target = u.searchParams.get('u');
+    const cookie = u.searchParams.get('cookie') || '';
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 24000);
     try {
-      const r = await fetch(target, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ja,en-US;q=0.8,en;q=0.6' }, redirect: 'follow', signal: ctrl.signal });
+      const hdrs = { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ja,en-US;q=0.8,en;q=0.6' };
+      if (cookie) hdrs.Cookie = cookie;
+      const r = await fetch(target, { headers: hdrs, redirect: 'follow', signal: ctrl.signal });
       const text = await r.text();
-      return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Upstream-Status': String(r.status), 'X-Upstream-Url': r.url.slice(0, 300), 'Cache-Control': 'no-store' } });
+      const respHeaders = { 'Content-Type': 'text/plain; charset=utf-8', 'X-Upstream-Status': String(r.status), 'X-Upstream-Url': encodeURIComponent(r.url.slice(0, 300)), 'X-Upstream-Location': encodeURIComponent(r.headers.get('location') || ''), 'X-Upstream-Set-Cookie': encodeURIComponent((r.headers.get('set-cookie') || '').slice(0, 500)), 'Cache-Control': 'no-store' };
+      return new Response(text, { status: 200, headers: respHeaders });
     } catch (e) {
       return new Response('FETCH_ERR ' + String(e).slice(0, 200), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     } finally { clearTimeout(timer); }
