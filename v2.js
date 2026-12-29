@@ -790,6 +790,18 @@
     };
   })();
   (function () {
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    }
+    function sizeStr(b) {
+      b = Number(b) || 0;
+      if (b <= 0) return '';
+      if (b >= 1073741824) return (b / 1073741824).toFixed(1) + 'G';
+      if (b >= 1048576) return (b / 1048576).toFixed(0) + 'M';
+      return (b / 1024).toFixed(0) + 'K';
+    }
     var style = document.createElement('style');
     style.id = 'v2dtCss';
     style.textContent =
