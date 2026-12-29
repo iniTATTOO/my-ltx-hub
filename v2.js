@@ -596,6 +596,10 @@
     '.v2qq{height:36px;padding:0 13px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
     '.v2qq:hover{border-color:#3a3d4a;color:#fff}',
     '.v2qq.on{border-color:#ff5c7a;color:#ff5c7a;background:rgba(255,92,122,.12)}',
+    '.v2quick .tool{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:10px;border:1px solid transparent;background:transparent;color:#c9c9d2;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
+    '.v2quick .tool:hover{background:#1c1d24;color:#fff}',
+    '.v2quick .tool.on,.v2quick .tool[aria-pressed="true"]{color:#ff6b86;background:rgba(255,92,122,.10);border-color:#5a2a35}',
+    '.v2quick .tool .icon{flex:0 0 auto}',
     '@media(max-width:1180px){.v2sortgroup .v2qs{padding:0 8px}.v2sortgroup .v2sort select{max-width:92px}}',
     '@media(max-width:760px){.v2quick{margin-left:0;width:100%}.v2sortgroup{display:none}}'
   ].join('\n');
@@ -635,8 +639,8 @@
   }
   var q = document.createElement('div'); q.className = 'v2quick';
   q.innerHTML =
-    '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="按分类、片商、资源、字幕筛选">筛选</button>' +
-    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>';
+    '<button type="button" class="tool filter-btn" data-q="filter" onclick="v2quick(this)" aria-haspopup="dialog" title="按分类、片商、资源、字幕筛选"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-filter"></use></svg><span>筛选</span></button>' +
+    '<button type="button" class="tool select-btn" data-q="multi" onclick="v2selMode(this)" aria-pressed="false" title="多选作品进行批量操作（按住 Shift 可连选）"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-checkSquare"></use></svg><span>多选</span></button>';
   var toolbar = document.querySelector('.ssr-toolbar');
   if (toolbar) toolbar.appendChild(q);
   function syncSortUI(mode) {
@@ -1559,8 +1563,14 @@
       var b = c.querySelector('.v2selbox');
       if (b) b.setAttribute('aria-label', (yes ? '取消选择 ' : '选择 ') + code);
     });
-    var btn = document.querySelector('.v2qq[data-q="multi"]');
-    if (btn) { btn.textContent = on ? '退出多选' : '多选'; btn.classList.toggle('on', on); btn.title = '多选作品进行批量操作（按住 Shift 可连选）'; }
+    var btn = document.querySelector('.v2quick .tool[data-q="multi"], .v2qq[data-q="multi"]');
+    if (btn) {
+      var lbl = btn.querySelector('span');
+      if (lbl) lbl.textContent = on ? '退出多选' : '多选'; else btn.textContent = on ? '退出多选' : '多选';
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.title = '多选作品进行批量操作（按住 Shift 可连选）';
+    }
     var bar = document.getElementById('v2selBar'); if (!bar) return;
     var n = S.codes.size;
     var cnt = document.getElementById('v2selCount'); if (cnt) cnt.textContent = String(n);
