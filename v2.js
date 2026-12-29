@@ -146,7 +146,7 @@
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
-      '<a class="v2tn v2tn-round v2tn-pink" href="/" title="公告（前往完整版）">' + mega + '</a>' +
+      '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
       '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
       '<a class="v2tn v2tn-round" href="/" title="我的（前往完整版）">' + user + '</a>';
@@ -318,4 +318,82 @@
     if (window.__v2apply) window.__v2apply();
     if (window.toast && (mode === 'score' || mode === 'hot' || mode === 'random')) toast(({ score: '评分', hot: '热门', random: '随机' }[mode] || '排序') + '：已重新排序');
   };
+  var CHANGELOG = [
+    {ver:'2026-12-27', items:[
+      ['新特性','筛选「资源」页签新增「单体作品」，可一键只看单个女优参演的作品'],
+      ['新特性','搜索未收录的番号时，空结果页可直接一键加入「期待」并随时查看'],
+      ['新特性','贡献值新增公开片单、优质评论、连续签到与完善账号加分项，提升账号等级途径更丰富'],
+      ['新特性','下载设置新增「同时下载字幕到同级目录」，使用 115、aria2 或 CloudDrive2 下载带中文字幕的作品时会自动保存字幕到同一目录（需升级 Tampermonkey 脚本至最新版）'],
+      ['重构优化','屏蔽女优现在仅隐藏其单体作品，多人合演作品不再被隐藏'],
+      ['重构优化','期待列表数量较多时，检查作品上架状态更稳定顺畅'],
+      ['修复问题','修复从影片详情页返回列表时会重新加载或短暂闪烁的问题，现在可直接保留原浏览位置'],
+      ['修复问题','修复收藏女优较多时展开列表容易卡顿的问题']
+    ]},
+    {ver:'2026-12-23', items:[
+      ['新特性','筛选新增「日期」分页，支持快捷区间、日历点选单日或日期范围以及按月按年快速跳转'],
+      ['新特性','下载设置新增「标记」选项并置于首位，设为默认后点击下载仅在本地标记为已下载'],
+      ['新特性','个人中心新增「账号等级」与贡献值统计，可通过提交资源、资源反馈与每日签到累积升级']
+    ]},
+    {ver:'2026-12-22', items:[
+      ['新特性','新增「期待」功能，可添加想等上架的番号，入库后会显示数字提醒并支持跨设备同步'],
+      ['新特性','左侧点「收藏」可一键查看全部收藏女优的作品，右侧按钮单独控制展开或收起'],
+      ['新特性','收藏页支持按添加顺序排序，默认优先展示最近收藏的作品'],
+      ['新特性','主列表与详情页相似区新增「不感兴趣」，设置里可随时清空记录'],
+      ['新特性','存在多个资源的影片点下载前会弹窗供选择，也可勾选不再提醒'],
+      ['重构优化','全站「想看」统一更名为「收藏」，与左侧收藏女优保持一致'],
+      ['重构优化','隐藏已下载与隐藏收藏设置现在在片单内同样生效，女优页点筛选会保留当前女优条件'],
+      ['修复问题','修复移动端短提示框会把番号换行断开的问题'],
+      ['修复问题','修复移动端打开筛选弹窗时自动弹出键盘遮挡选项的问题']
+    ]}
+  ];
+  (function () {
+    var s = document.createElement('style');
+    s.textContent = '.v2chg-overlay{position:fixed;inset:0;z-index:9600;background:rgba(0,0,0,.68);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px}' +
+      '.v2chg-box{width:min(468px,100%);max-height:86vh;overflow:auto;background:#1a1c22;border:1px solid #2c2f38;border-radius:16px;color:#ececf0;padding:18px 20px 20px;box-shadow:0 24px 80px rgba(0,0,0,.62);font-family:inherit}' +
+      '.v2chg-head{display:flex;align-items:center;gap:9px;margin-bottom:16px}' +
+      '.v2chg-head h2{font-size:16px;margin:0;font-weight:700;color:#f2f2f5;flex:1}' +
+      '.v2chg-ic{color:#ff6b86;display:inline-flex}' +
+      '.v2chg-x{width:30px;height:30px;border-radius:50%;border:1px solid #3b3e49;background:transparent;color:#b9bcc7;font-size:20px;line-height:1;cursor:pointer}' +
+      '.v2chg-x:hover{color:#fff;border-color:#777}' +
+      '.v2chg-rel{margin:0 0 20px}' +
+      '.v2chg-rel h3{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 9px;color:#e5e5ea}' +
+      '.v2chg-rel h3 .v2chg-new{font-size:10px;padding:2px 6px;border-radius:999px;background:#5b2330;color:#ff8096;font-weight:600}' +
+      '.v2chg-rel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}' +
+      '.v2chg-rel li{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.65;color:#cfd0d8}' +
+      '.v2chg-pill{flex:none;font-size:10.5px;line-height:1.8;padding:0 7px;border-radius:6px;margin-top:1px;font-weight:600}' +
+      '.v2chg-pill.feat{background:#3a2230;color:#ff8ca0}' +
+      '.v2chg-pill.opt{background:#1e2d3b;color:#77b9ef}' +
+      '.v2chg-pill.fix{background:#16332b;color:#6cd2ae}' +
+      '.v2chg-foot{font-size:11px;color:#7d808b;text-align:center;padding-top:2px}' +
+      'html[data-theme="light"] .v2chg-box{background:#fff;color:#222;border-color:#e3e5ea}' +
+      'html[data-theme="light"] .v2chg-head h2{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2chg-rel h3{color:#222}' +
+      'html[data-theme="light"] .v2chg-rel li{color:#444}' +
+      'html[data-theme="light"] .v2chg-x{color:#555;border-color:#d5d8df}';
+    document.head.appendChild(s);
+    window.v2openChangelog = function (ev) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      var old = document.getElementById('v2chgWrap');
+      if (old) { old.remove(); return; }
+      var wrap = document.createElement('div');
+      wrap.id = 'v2chgWrap'; wrap.className = 'v2chg-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '更新日志');
+      var h = '<div class="v2chg-box"><div class="v2chg-head"><span class="v2chg-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span><h2>更新日志</h2><button class="v2chg-x" type="button" aria-label="关闭">×</button></div>';
+      CHANGELOG.forEach(function (r, i) {
+        h += '<section class="v2chg-rel"><h3>' + r.ver + (i === 0 ? ' <span class="v2chg-new">最新</span>' : '') + '</h3><ul>';
+        r.items.forEach(function (it) {
+          var cl = it[0] === '新特性' ? 'feat' : (it[0] === '重构优化' ? 'opt' : 'fix');
+          h += '<li><span class="v2chg-pill ' + cl + '">' + it[0] + '</span><span>' + it[1] + '</span></li>';
+        });
+        h += '</ul></section>';
+      });
+      h += '<div class="v2chg-foot">更新日志同步自原站公开版本；共 ' + CHANGELOG.reduce(function (n, r) { return n + r.items.length; }, 0) + ' 条 · 3 个版本</div></div>';
+      wrap.innerHTML = h;
+      function close() { wrap.remove(); window.removeEventListener('keydown', onkey); }
+      function onkey(e) { if (e.key === 'Escape') close(); }
+      wrap.addEventListener('click', function (e) { if (e.target === wrap || (e.target.closest && e.target.closest('.v2chg-x'))) close(); });
+      window.addEventListener('keydown', onkey);
+      document.body.appendChild(wrap);
+    };
+  })();
 })();
