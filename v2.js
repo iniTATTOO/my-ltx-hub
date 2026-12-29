@@ -448,34 +448,40 @@
   if (document.querySelector('.v2card')) window.v2applyPrefs();
 })();
 
-/* v2 quick browse: 评分 / 热门 / 推荐 / 随机 + 排序 select (original-style toolbar) */
+/* v2 home toolbar: filter / multi-select / subtitle / translate / update, matching the original content toolbar location. */
 (function () {
   var css = [
-    '.v2quick{display:flex;align-items:center;gap:6px;margin-left:2px;flex-wrap:nowrap}',
-    '.v2qq{height:38px;padding:0 13px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
+    '.v2quick{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}',
+    '.v2qq{height:36px;padding:0 13px;border-radius:999px;border:1px solid #262832;background:#14161b;color:#d5d5dc;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit}',
     '.v2qq:hover{border-color:#3a3d4a;color:#fff}',
     '.v2qq.on{border-color:#ff5c7a;color:#ff5c7a;background:rgba(255,92,122,.12)}',
-    '@media(max-width:1280px){.v2quick{display:none}}'
+    '@media(max-width:760px){.v2quick{margin-left:0;width:100%}}'
   ].join('\n');
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   var head = document.querySelector('.ssr-head'); if (!head) return;
   var wrap = head.querySelector('.v2sort'); var sel = wrap && wrap.querySelector('select');
   if (sel) {
     sel.setAttribute('onchange', 'v2sortCards(this.value)');
-    var vals = ['rank', 'score', 'hot', 'date', 'added', 'size', 'code'];
-    for (var i = 0; i < sel.options.length; i++) sel.options[i].value = vals[i] || ('v' + i);
+    var optDefs = [['score', '综合评分'], ['hot', '热门'], ['rank', '推荐'], ['date', '日期'], ['added', '入库'], ['size', '大小'], ['code', '番号'], ['random', '随机']];
+    var curSort = window.__v2sort || 'rank';
+    sel.innerHTML = '';
+    for (var oi = 0; oi < optDefs.length; oi++) {
+      var o = document.createElement('option');
+      o.value = optDefs[oi][0]; o.textContent = optDefs[oi][1]; sel.appendChild(o);
+    }
+    sel.value = curSort === 'recommend' ? 'rank' : curSort;
   }
   var q = document.createElement('div'); q.className = 'v2quick';
-  q.innerHTML = '<button type="button" class="v2qq" data-q="score" onclick="v2quick(this)" title="按评分排序">评分</button>' +
-    '<button type="button" class="v2qq" data-q="hot" onclick="v2quick(this)" title="按热度排序">热门</button>' +
-    '<button type="button" class="v2qq" data-q="recommend" onclick="v2quick(this)" title="恢复原站推荐顺序">推荐</button>' +
-    '<button type="button" class="v2qq" data-q="random" onclick="v2quick(this)" title="随机排序">随机</button>' +
-    '<button type="button" class="v2qq" data-q="update" onclick="v2update(this)" title="触发源站同步更新">更新</button>' +
+  q.innerHTML =
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
+    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>' +
     '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
     '<button type="button" class="v2qq" data-q="translate" onclick="v2translatePage(this)" title="把当前看到的作品标题翻译成中文（Google，缓存在本机）">翻译</button>' +
-    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>';
-  if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap); else head.appendChild(q);
+    '<button type="button" class="v2qq" data-q="update" onclick="v2update(this)" title="触发源站同步更新">更新</button>';
+  var toolbar = document.querySelector('.ssr-toolbar');
+  if (toolbar) toolbar.appendChild(q);
+  else if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap.nextSibling);
+  else head.appendChild(q);
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
