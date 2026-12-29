@@ -326,7 +326,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 <span data-v-41db27d6="" class="label">收藏</span>
 <!---->
 </button>
-<button data-v-41db27d6="" class="expect-btn" data-guide="expect" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="期待" title="添加期待上架的番号" data-view="want" onclick="v2view(this)">
+<button data-v-41db27d6="" class="expect-btn" data-guide="expect" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="期待" title="添加期待上架的番号" onclick="v2openExpect(event)">
 <svg data-v-225cf96a="" data-v-41db27d6="" class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <use data-v-225cf96a="" href="#i-bell">
 </use>
@@ -1419,6 +1419,13 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 (function(){
   let toastTimer=0;
   function toast(m){ let t=document.getElementById('v2toast'); if(!t){t=document.createElement('div');t.id='v2toast';t.className='v2toast';document.body.appendChild(t);} t.textContent=m; t.style.display='block'; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',2600); }
+  function readFavs(){
+    try{ let raw=localStorage.getItem('ltx.want'); if(raw!==null){ let a=JSON.parse(raw); if(Array.isArray(a)) return a.map(String); } }catch(e){}
+    try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)){ a=a.map(String); try{ localStorage.setItem('ltx.want',JSON.stringify(a)); }catch(e){} return a; } }catch(e){}
+    return [];
+  }
+  function writeFavs(a){ a=Array.isArray(a)?a.map(String):[]; try{ localStorage.setItem('ltx.want',JSON.stringify(a)); }catch(e){} try{ localStorage.setItem('v2.favs',JSON.stringify(a)); }catch(e){} }
+  window.v2readFavs=readFavs; window.v2writeFavs=writeFavs;
   let state={q:'',status:'all',actor:'',period:'all',view:'',page:1,limit:60,subOnly:false,filter:{genres:[],maker:'',resType:'',sub:false,solo:false,downloaded:false,from:'',to:''}};
   function parseURL(){
     let p=new URLSearchParams(location.search);
@@ -1427,7 +1434,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
     let actor=(p.get('actor')||'').trim(); state.actor=actor;
     let wantHash=location.hash==='#want';
     let favs=p.get('favs')==='1';
-    state.view=actor?'':(wantHash?'want':(favs?'fav':''));
+    state.view=actor?'':((wantHash||favs)?'fav':'');
     let st=p.get('status'); if(st==='ok'||st==='pending') state.status=st;
     state.filter.genres=p.getAll('genre').filter(Boolean);
     state.filter.maker=(p.get('maker')||'').trim();
@@ -1462,7 +1469,6 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       else if(state.period==='month') t.set('scoreWindow','30d');
     }
     if(state.actor) t.set('actor',state.actor);
-    else if(state.view==='fav') t.set('favs','1');
     if(state.q) t.set('q',state.q);
     if(state.status==='ok'||state.status==='pending') t.set('status',state.status);
     let flt=state.filter||{};
@@ -1475,7 +1481,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
     if(flt.from) t.set('dateFrom',flt.from);
     if(flt.to) t.set('dateTo',flt.to);
     let qs=t.toString();
-    let url=location.pathname+(qs?'?'+qs:'')+(state.view==='want'?'#want':'');
+    let url=location.pathname+(qs?'?'+qs:'')+(state.view==='fav'?'#want':'');
     let cur=location.pathname+location.search+location.hash;
     if(url!==cur){ try{ history.replaceState(history.state,'',url); }catch(e){} }
   }
@@ -1493,8 +1499,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   window.__v2filter=state.filter;
   syncURLUI();
   function applyDom(){
-    let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
-    let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
+    let favs=new Set(readFavs());
     let dismissed=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.dismissed')||'[]'); if(Array.isArray(a)) dismissed=new Set(a); }catch(e){}
     let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
     let dlAll=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') dlAll.add(r.code); }); }catch(e){}
@@ -1509,10 +1514,9 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       if(ok && state.actor && !el.dataset.actors.includes(state.actor)) ok=false;
       if(ok && state.period!=='all' && (window.__v2sort||'score')!=='hot'){ let since=Date.now()-(state.period==='day'?86400000:state.period==='week'?604800000:2592000000); if((+el.dataset.added||0)<since) ok=false; }
       if(ok && state.view==='fav' && !favs.has(el.dataset.code)) ok=false;
-      if(ok && state.view==='want' && !wants.has(el.dataset.code)) ok=false;
       if(ok && dismissed.has(el.dataset.code)) ok=false;
       if(ok && state.view!=='fav' && P.hideFavorites && favs.has(el.dataset.code)) ok=false;
-      if(ok && state.view!=='want' && P.hideDownloaded && hd.has(el.dataset.code)) ok=false;
+      if(ok && state.view!=='fav' && P.hideDownloaded && hd.has(el.dataset.code)) ok=false;
       if(ok && state.subOnly && el.dataset.sub!=='1') ok=false;
       if(ok && fg.length){ let gs=(el.dataset.genres||'').split(','); for(const g of fg){ if(!gs.includes(g)){ok=false;break;} } }
       if(ok && flt.maker && (el.dataset.maker||'')!==flt.maker) ok=false;
@@ -1550,8 +1554,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   function apply(){
     let items=window.__v2items;
     if(!Array.isArray(items) || !items.length) return applyDom();
-    let favs=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.favs')||'[]'); if(Array.isArray(a)) favs=new Set(a); }catch(e){}
-    let wants=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.want')||'[]'); if(Array.isArray(a)) wants=new Set(a); }catch(e){}
+    let favs=new Set(readFavs());
     let dismissed=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.dismissed')||'[]'); if(Array.isArray(a)) dismissed=new Set(a); }catch(e){}
     let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
     let dlAll=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') dlAll.add(r.code); }); }catch(e){}
@@ -1567,10 +1570,9 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       if(state.actor && !(it.actors||[]).join('、').includes(state.actor)) return false;
       if(since && (+it.added_at||0)<since) return false;
       if(state.view==='fav' && !favs.has(it.code)) return false;
-      if(state.view==='want' && !wants.has(it.code)) return false;
       if(dismissed.has(it.code)) return false;
       if(state.view!=='fav' && P.hideFavorites && favs.has(it.code)) return false;
-      if(state.view!=='want' && P.hideDownloaded && hd.has(it.code)) return false;
+      if(state.view!=='fav' && P.hideDownloaded && hd.has(it.code)) return false;
       if(state.subOnly && !it.subtitle) return false;
       if(fg.length){ let gt=Array.isArray(it.genres)?it.genres:[]; for(const g of fg){ if(!gt.includes(g)) return false; } }
       if(flt.maker && (it.maker||'')!==flt.maker) return false;
@@ -1657,7 +1659,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   window.v2search=function(v){state.q=v.trim();state.page=1;state.limit=60;apply();};
   window.v2seg=function(el,val){state.status=val; state.page=1; state.limit=60; document.querySelectorAll('.ssr-seg').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
   window.v2period=function(el,val){state.period=val; state.page=1; state.limit=60; document.querySelectorAll('.ssr-score-win').forEach(x=>x.classList.remove('on')); el.classList.add('on'); apply();};
-  window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); state.actor=''; state.page=1; state.limit=60; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); let there=document.querySelector('.ssr-actor-row.sep'); if(there) there.classList.add('on'); document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast((state.view==='fav'?'我的收藏':'我的期待')+'：'+n+' 部'); };
+  window.v2view=function(btn){ let k=btn && btn.dataset ? btn.dataset.view : ''; state.view = (state.view===k ? '' : k); state.actor=''; state.page=1; state.limit=60; document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); let there=document.querySelector('.ssr-actor-row.sep'); if(there) there.classList.add('on'); document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('on', x.dataset.view===state.view)); let n=apply(); if(state.view) toast('我的收藏：'+n+' 部'); };
   window.filterActor=function(a){ state.actor=a.dataset.actor||''; state.view=''; state.page=1; state.limit=60; document.querySelectorAll('[data-view]').forEach(x=>x.classList.remove('on')); document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on')); a.classList.add('on'); apply(); return false; };
   window.v2resetActor=function(){state.actor='';state.page=1;state.limit=60;document.querySelectorAll('.ssr-actor-row').forEach(x=>x.classList.remove('on'));document.querySelector('.ssr-actor-row.sep').classList.add('on'); apply(); return false;};
   window.copyLink=async function(btn,ev){ ev.preventDefault(); ev.stopPropagation(); let card=btn.closest('.v2card'); let link=card.dataset.link; if(!link) return; try{ let __p=window.v2readPrefs?window.v2readPrefs():{}; if(__p.shortEd2k && card.dataset.lt==='ed2k' && link.indexOf('ed2k://|file|')===0){ let __a=link.split('|'); let __nm=__a[2]||''; let __m=__nm.match(/\.[A-Za-z0-9]{2,5}$/); __a[2]=card.dataset.code+(__m?__m[0]:''); link=__a.join('|'); } }catch(e){} try{ await navigator.clipboard.writeText(link); toast('已复制 '+card.dataset.code+' 的'+card.dataset.lt+'链接'); }catch(e){ window.prompt('复制失败，请手动复制：', link); } };
@@ -1683,7 +1685,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       if(res && res.ok){
         toast(card.dataset.code+' 已提交（'+method+'）'); btn.textContent='✓ 已添加'; btn.classList.add('abtn');
         if(window.v2record) window.v2record(card,method,true,'');
-        try{ let pr=window.v2readPrefs?window.v2readPrefs():{}; if(pr.unfavAfterDownload){ let fa=JSON.parse(localStorage.getItem('v2.favs')||'[]'); let i=fa.indexOf(card.dataset.code); if(i>=0){ fa.splice(i,1); localStorage.setItem('v2.favs',JSON.stringify(fa)); if(window.v2syncFav) window.v2syncFav(); if(window.v2applyPrefs) window.v2applyPrefs(); if(window.__v2apply) window.__v2apply(); } } }catch(e){}
+        try{ let pr=window.v2readPrefs?window.v2readPrefs():{}; if(pr.unfavAfterDownload){ let fa=readFavs(); let i=fa.indexOf(card.dataset.code); if(i>=0){ fa.splice(i,1); writeFavs(fa); if(window.v2syncFav) window.v2syncFav(); if(window.v2applyPrefs) window.v2applyPrefs(); if(window.__v2apply) window.__v2apply(); } } }catch(e){}
       } else {
         let mm=(res&&res.msg)||'未知错误'; toast('添加失败：'+mm);
         if(window.v2record) window.v2record(card,method,false,mm);
@@ -1693,8 +1695,9 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 })();
 </script>
 
-<script src="/v2.js?v=66" defer></script>
-<script src="/v2-detail.js?v=6" defer></script>
-<script src="/v2-filter.js?v=1" defer></script>
+<script src="/v2.js?v=68" defer></script>
+<script src="/v2-expect.js?v=2" defer></script>
+<script src="/v2-detail.js?v=7" defer></script>
+<script src="/v2-filter.js?v=2" defer></script>
 </body>
 </html>
