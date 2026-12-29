@@ -651,6 +651,7 @@
     api('/api/comments/delete', { method: 'POST', body: { id: String(id), client: client } }).then(function (res) {
       if (res && res.ok) {
         cState.items = cState.items.filter(function (x) { return String(x.id) !== String(id); });
+        cMsg('评论已删除', 'ok');
         renderComments(); toast('已删除评论');
       } else {
         toast('删除失败：' + ((res && res.reason) || '请稍后再试'));
