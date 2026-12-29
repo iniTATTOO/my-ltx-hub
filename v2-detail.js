@@ -59,7 +59,7 @@
   window.v2search = function (v) {
     if (document.documentElement.getAttribute('data-route') === 'detail') {
       var q = String(v == null ? '' : v).trim();
-      location.href = '/v2' + (q ? ('?q=' + encodeURIComponent(q)) : '');
+    location.href = '/' + (q ? ('?q=' + encodeURIComponent(q)) : '');
       return;
     }
     if (typeof oldSearch === 'function') return oldSearch.apply(this, arguments);
@@ -356,9 +356,9 @@
       root.id = 'v2dpHost';
       (document.querySelector('.ssr-app') || document.body).appendChild(root);
     }
-    root.innerHTML = '<section class="v2dp"><div class="v2dp-nav"><a href="/v2">← 返回资源库</a><span>' + esc(routeCode) + '</span></div>' +
+    root.innerHTML = '<section class="v2dp"><div class="v2dp-nav"><a href="/">← 返回资源库</a><span>' + esc(routeCode) + '</span></div>' +
       '<div class="v2dp-sec"><div class="v2dp-empty">' + esc(message || '没有找到这个作品，可能已下架或番号有误。') + '</div>' +
-      '<div style="margin-top:14px"><a class="v2dp-btn" href="/v2">返回资源库</a></div></div></section>';
+        '<div style="margin-top:14px"><a class="v2dp-btn" href="/">返回资源库</a></div></div></section>';
   }
 
   function factsHtml(it) {
@@ -408,7 +408,7 @@
     var simHtml = similar.length ? simGridHtml(similar) : (catalogReady ? '<div class="v2dp-empty">暂无相似推荐。</div>' : '<div class="v2dp-loading" id="v2dpSimLoading">相似推荐加载中…</div>');
 
     var html = '<section class="v2dp" id="v2dpPage">' +
-      '<div class="v2dp-nav"><a href="/v2">← 返回资源库</a><span>' + esc(routeCode) + '</span></div>' +
+    '<div class="v2dp-nav"><a href="/">← 返回资源库</a><span>' + esc(routeCode) + '</span></div>' +
       '<div class="v2dp-hero">' +
         '<div class="v2dp-cover"><img id="v2dpCover" src="' + esc(cover) + '" alt="' + esc(it.code || '') + '"' + (fallback ? ' data-fb="' + esc(fallback) + '"' : '') + '></div>' +
         '<div class="v2dp-info">' +
