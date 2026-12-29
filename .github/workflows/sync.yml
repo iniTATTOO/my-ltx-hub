@@ -1,8 +1,6 @@
 name: 自动更新 Jasna-LTX 数据
 on:
-  schedule:
-    # 半小时一次：兼顾及时性和对 JavDB 的请求压力
-    - cron: '*/30 * * * *'
+  # 只保留手动触发：本站只收录原站 LTX 资源，不再定时从 JavDB 采集新片。
   workflow_dispatch: {}
 
 permissions:
@@ -53,13 +51,13 @@ jobs:
           echo "随机等待 ${n}s"
           sleep "$n"
 
-      - name: 抓取 JavDB 最新作品
+      - name: 手动维护存量数据（不再新增 JavDB 作品）
         if: steps.guard.outputs.skipped != 'true'
         id: crawl
         continue-on-error: true
         run: |
           set -o pipefail
-          python scripts/sync_javdb.py --max-add 20 2>&1 | tee /tmp/sync.log
+          python scripts/sync_javdb.py --max-add 0 --backfill 15 2>&1 | tee /tmp/sync.log
 
       # 兜底 B：健康状态。脚本打 SYNC_STATUS=ok / blocked，这里据此累计失败次数并算下次熔断到期。
       - name: 更新健康状态
