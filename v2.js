@@ -63,6 +63,13 @@
         var cj = await cr.json();
         if (cj && cj.items) arr = arr.concat(cj.items);
       }
+      try {
+        var trm = JSON.parse(localStorage.getItem('v2.trans') || '{}');
+        for (var tmi = 0; tmi < arr.length; tmi++) {
+          var tmv = trm[arr[tmi].code];
+          if (tmv) arr[tmi].title_zh = tmv;
+        }
+      } catch (e) {}
       window.__v2items = arr; window.__v2man = man;
       var grid = document.getElementById('grid');
       if (!grid) return;
@@ -343,6 +350,7 @@
     '<button type="button" class="v2qq" data-q="update" onclick="v2update(this)" title="触发源站同步更新">更新</button>' +
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
     '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
+    '<button type="button" class="v2qq" data-q="translate" onclick="v2translatePage(this)" title="把当前看到的作品标题翻译成中文（Google，缓存在本机）">翻译</button>' +
     '<button type="button" class="v2qq" data-q="multi" onclick="v2quick(this)" title="多选（开发中）">多选</button>';
   if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap); else head.appendChild(q);
   window.v2quick = function (btn) {
@@ -1020,4 +1028,77 @@
         .catch(function () { msg.textContent = '请求失败，请稍后再试'; btn.disabled = false; btn.textContent = '提交'; });
     };
   })();
+})();
+
+/* v2 翻译：参考用户提供的 translateText 参数（Google translate-pa gtx），翻译当前屏幕可见标题并缓存 */
+(function () {
+  var CACHE_KEY = 'v2.trans';
+  var API = 'https://translate-pa.googleapis.com/v1/translate?params.client=gtx&dataTypes=TRANSLATION&key=AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA&query.sourceLanguage=ja&query.targetLanguage=zh-CN&query.text=';
+  function readCache() { try { var x = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (e) { return {}; } }
+  function writeCache(m) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(m)); } catch (e) {} }
+  function hasCJK(s) { return /[\u4e00-\u9fff]/.test(s || ''); }
+  function needTrans(it) {
+    if (!it || !it.title) return false;
+    var zh = it.title_zh || '';
+    if (zh && zh !== it.title && hasCJK(zh)) return false;
+    return true;
+  }
+  window.v2translateText = function (text) {
+    return fetch(API + encodeURIComponent(text), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
+      return r.json();
+    }).then(function (j) { return (j && j.translation) || ''; });
+  };
+  function setItemTitle(it, zh) {
+    it.title_zh = zh;
+    var sel = '.v2card[data-code="' + String(it.code || '').replace(/["\\]/g, '\\$&') + '"]';
+    var c = document.querySelector(sel);
+    if (!c) return;
+    c.dataset.zh = zh;
+    try { c.dataset.search = (c.dataset.search || '') + ' ' + zh.toLowerCase(); } catch (e) {}
+    var P = window.v2readPrefs ? window.v2readPrefs() : {};
+    var h = c.querySelector('.ssr-title');
+    if (h) { var t = P.origTitle ? (it.title || c.dataset.title || '') : zh; if (h.textContent !== t) h.textContent = t; }
+    var im = c.querySelector('.ssr-thumb img');
+    if (im) im.alt = (it.code || '') + ' ' + zh;
+  }
+  window.v2translatePage = function (btn) {
+    if (!btn || btn.dataset.busy === '1') return;
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.v2card'));
+    var vis = cards.filter(function (c) {
+      if (!c.offsetParent) return false;
+      var r = c.getBoundingClientRect();
+      return r.bottom > 80 && r.top < (window.innerHeight || 900) + 160;
+    });
+    if (!vis.length) vis = cards.filter(function (c) { return c.offsetParent; }).slice(0, 30);
+    vis = vis.slice(0, 60);
+    var cache = readCache(), todo = [], byCode = {};
+    (window.__v2items || []).forEach(function (it) { byCode[it.code] = it; });
+    vis.forEach(function (c) {
+      var it = byCode[c.dataset.code]; if (!it) return;
+      if (cache[it.code]) { setItemTitle(it, cache[it.code]); return; }
+      if (needTrans(it)) todo.push(it);
+    });
+    if (!todo.length) { if (window.toast) toast('当前屏幕的标题已是中文或已翻译过'); return; }
+    var total = todo.length, done = 0, fail = 0, idx = 0;
+    var oldTxt = btn.textContent;
+    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); btn.textContent = '翻译中 0/' + total;
+    function fin() {
+      writeCache(cache);
+      btn.disabled = false; delete btn.dataset.busy; btn.classList.remove('on'); btn.textContent = oldTxt;
+      if (window.toast) toast('已翻译 ' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '') + '（已缓存）');
+    }
+    function next() {
+      if (idx >= todo.length) { fin(); return; }
+      var it = todo[idx++];
+      window.v2translateText(it.title).then(function (zh) {
+        if (zh) { cache[it.code] = zh; setItemTitle(it, zh); done++; } else fail++;
+      }).catch(function () { fail++; }).then(function () {
+        btn.textContent = '翻译中 ' + Math.min(done + fail, total) + '/' + total;
+        if ((done + fail) % 8 === 0) writeCache(cache);
+        setTimeout(next, 120);
+      });
+    }
+    next();
+  };
 })();
