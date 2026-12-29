@@ -201,7 +201,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 </head>
 <body>
 <div class="ssr-app">
-<header class="ssr-head"><a class="ssr-brand" href="/"><span class="ssr-mark">Jasna-LTX</span><span class="ssr-brand-name">资源库</span></a><div class="v2search"><input id="v2q" type="search" placeholder="搜索番号 / 标题 / 女优 / 片商 / 分类…" oninput="v2search(this.value)"></div><div class="v2sort"><select aria-label="排序" onchange="v2sortCards(this.value)"><option value="score" selected>综合评分</option><option value="hot">热门</option><option value="rank">推荐</option><option value="date">日期</option><option value="added">入库</option><option value="size">大小</option><option value="code">番号</option><option value="random">随机</option></select></div><a class="ssr-nav-pill push" href="/playlist">片单广场</a></header>
+<header class="ssr-head"><a class="ssr-brand" href="/"><span class="ssr-mark">Jasna-LTX</span><span class="ssr-brand-name">资源库</span></a><div class="v2search"><input id="v2q" type="search" placeholder="搜番号 / 标题 / 女优 / 片商 / 分类" oninput="v2search(this.value)"></div><div class="v2sort"><select aria-label="排序" onchange="v2sortCards(this.value)"><option value="" disabled selected>排序</option><option value="date">日期</option><option value="added">入库</option><option value="size">大小</option><option value="code">番号</option><option value="comments">评论</option></select></div><a class="ssr-nav-pill push" href="/playlist">片单广场</a></header>
 <div class="ssr-layout"><aside class="ssr-side" aria-label="热门女优"><div class="ssr-side-head"><div class="ssr-side-input" aria-hidden="true"></div></div><nav class="ssr-side-list"><a class="ssr-actor-row sep on" href="#" onclick="return v2resetActor()"><span class="ssr-ava ssr-ava-all">★</span><span class="ssr-actor-name">全部</span><span class="ssr-actor-cnt">10928</span></a>
 <a class="ssr-actor-row" href="#" onclick="return filterActor(this);" data-actor="明里つむぎ"><img class="ssr-ava" src="/api/img?w=120&amp;u=https%3A%2F%2Fc0.jdbstatic.com%2Favatars%2Fm4%2FM4Q7.jpg" alt="" loading="lazy" decoding="async"><span class="ssr-actor-name">明里つむぎ</span><span class="ssr-actor-cnt">134</span></a>
 <a class="ssr-actor-row" href="#" onclick="return filterActor(this);" data-actor="JULIA"><img class="ssr-ava" src="/api/img?w=120&amp;u=https%3A%2F%2Fc0.jdbstatic.com%2Favatars%2F1k%2F1KBW.jpg" alt="" loading="lazy" decoding="async"><span class="ssr-actor-name">JULIA</span><span class="ssr-actor-cnt">114</span></a>
@@ -577,7 +577,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       if(state.subOnly && !it.subtitle) return false;
       return true;
     });
-    let mode=window.__v2sort||'rank';
+    let mode=window.__v2sort||'score';
     if(mode!=='rank'){
       matched=matched.slice();
       let num=(it,k)=>Number(it[k])||0;
@@ -587,6 +587,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
       else if(mode==='added') matched.sort((a,b)=>num(b,'added_at')-num(a,'added_at'));
       else if(mode==='size') matched.sort((a,b)=>num(b,'size')-num(a,'size'));
       else if(mode==='code') matched.sort((a,b)=>String(a.code||'').localeCompare(String(b.code||'')));
+      else if(mode==='comments') matched.sort((a,b)=>(Array.isArray(b.comments)?b.comments.length:Number(b.comments)||0)-(Array.isArray(a.comments)?a.comments.length:Number(a.comments)||0) || num(b,'score')-num(a,'score'));
       else if(mode==='random'){
         if(!window.__v2rand || Object.keys(window.__v2rand).length!==items.length){ let codes=items.map(it=>it.code); for(let ri=codes.length-1;ri>0;ri--){ let rj=Math.floor(Math.random()*(ri+1)); let rt=codes[ri]; codes[ri]=codes[rj]; codes[rj]=rt; } window.__v2rand={}; codes.forEach((c,ix)=>{ window.__v2rand[c]=ix; }); }
         matched.sort((a,b)=>(window.__v2rand[a.code]||0)-(window.__v2rand[b.code]||0));
@@ -686,7 +687,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 })();
 </script>
 
-<script src="/v2.js?v=58" defer></script>
+<script src="/v2.js?v=59" defer></script>
 <script src="/v2-detail.js?v=4" defer></script>
 </body>
 </html>
