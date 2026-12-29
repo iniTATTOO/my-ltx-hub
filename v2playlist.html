@@ -51,5 +51,63 @@ Over ten years of a stocking/pantyhose fetish, personal collection; every scene 
   var nb=document.querySelector('.new-btn'); if(nb) nb.addEventListener('click', function(){ toast('新建片单要登录原站账号，本地版暂未开通'); });
 })();
 </script>
+
+<style>
+/* original 18+ disclaimer gate (ported from ltxlib SPA) */
+.v2gate{box-sizing:border-box;margin:auto;width:min(520px,100vw - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;padding:24px 24px 20px;border:1px solid #3a3d48;border-radius:16px;background:#17181d;color:#e8e8ec;box-shadow:0 24px 80px #0009;font:14px/1.5 -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+.v2gate::backdrop{background:#0009;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.v2gate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.v2gate-head h2{margin:0;font-size:1.125rem;line-height:1.25;font-weight:700;color:#e8e8ec}
+.v2gate-lang{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid #2a2c34;border-radius:50%;background:transparent;color:#8c8f9a;cursor:default}
+.v2gate-lang svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.v2gate-body .lead{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#ff5c7a24;color:#ff5c7a;font-weight:600}
+.v2gate-body ol{display:grid;gap:8px;max-width:62ch;margin:0;padding-left:20px;line-height:1.6;color:#e8e8ecd1;font-size:.875rem}
+.v2gate-body li::marker{color:#8c8f9a}
+.v2gate-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.v2gate-btn{height:40px;padding:0 18px;border:1px solid #2a2c34;border-radius:999px;background:#22242b;color:#e8e8ec;font-size:.875rem;cursor:pointer;transition:border-color .15s,color .15s,background-color .15s,scale .1s ease-out}
+.v2gate-btn:hover{border-color:#3a3d48;color:#fff}
+.v2gate-btn:active{scale:.97}
+.v2gate-btn.primary{flex:1;border-color:transparent;background:#2f5fd0;color:#fff;font-weight:600}
+.v2gate-btn.primary:hover{background:#3a6be0}
+.v2gate-btn.primary:focus-visible{outline:2px solid #ff5c7a;outline-offset:2px}
+html[data-theme="light"] .v2gate{background:#fff;color:#222;border-color:#d9dce3}
+html[data-theme="light"] .v2gate-head h2{color:#111}
+html[data-theme="light"] .v2gate-body ol{color:#444}
+html[data-theme="light"] .v2gate-body .lead{background:#ffe9ed;color:#d63352}
+html[data-theme="light"] .v2gate-btn{background:#fff;color:#333;border-color:#d9dce3}
+html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
+@media (max-width:760px){.v2gate{padding:20px 18px 16px}.v2gate-btn{height:44px}.v2gate-btn.primary{flex-basis:100%}.v2gate-btn:not(.primary){flex:1}}
+
+</style>
+<dialog id="v2gate" class="v2gate" aria-labelledby="gate-title" aria-describedby="gate-body">
+  <div class="v2gate-head"><h2 id="gate-title">免责声明</h2><button class="v2gate-lang" type="button" aria-label="语言：简体中文" title="语言：简体中文"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></button></div>
+  <div id="gate-body" class="v2gate-body">
+    <p class="lead">本站含成人内容，仅限年满 18 周岁者访问</p>
+    <ol>
+      <li>未满 18 岁或当地法律禁止访问者，请立即离开</li>
+      <li>本站不存储任何视频文件，作品信息、截图与链接均整理自公开网络，仅作索引</li>
+      <li>版权归原作者及版权方所有，仅供学习交流，严禁商用；请支持正版</li>
+      <li>使用本站链接及脚本的一切风险与后果由用户自行承担</li>
+      <li>若侵犯您的合法权益，经核实后将第一时间删除</li>
+    </ol>
+  </div>
+  <div class="v2gate-actions"><button class="v2gate-btn primary" type="button" id="v2gateAgree" autofocus>已满 18 岁，同意进入</button><button class="v2gate-btn" type="button" id="v2gateLeave">离开</button></div>
+</dialog>
+<script>
+(function(){
+  var KEY = 'ltx.disclaimer';
+  var d = document.getElementById('v2gate');
+  if (!d) return;
+  function accepted(){ try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function closeGate(){ try { if (d.open) d.close(); } catch (e) { d.removeAttribute('open'); } document.documentElement.style.overflow = ''; }
+  function openGate(){ if (accepted()) return; document.documentElement.style.overflow = 'hidden'; try { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); } catch (e) { d.setAttribute('open', ''); } }
+  document.getElementById('v2gateAgree').addEventListener('click', function(){ try { localStorage.setItem(KEY, '1'); } catch (e) {} closeGate(); });
+  document.getElementById('v2gateLeave').addEventListener('click', function(){ location.replace('about:blank'); });
+  d.addEventListener('cancel', function (e) { e.preventDefault(); });
+  d.addEventListener('close', function () { document.documentElement.style.overflow = ''; });
+  window.addEventListener('storage', function (e) { if (e.key === KEY && e.newValue === '1') closeGate(); });
+  openGate();
+})();
+</script>
 </body>
 </html>
