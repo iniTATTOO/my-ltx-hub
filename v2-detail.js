@@ -31,6 +31,30 @@
   document.documentElement.setAttribute('data-route', 'detail');
   document.documentElement.setAttribute('data-detail-code', routeCode);
 
+  // Fast path: code-index.json -> only the target chunk. The full catalog is
+  // still loaded in the background by v2.js for the similar-movie section.
+  var earlyItem = null;
+  (function loadEarly() {
+    try {
+      fetch('/data/code-index.json?v=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (idx) {
+        if (!idx || !idx[routeCode]) return null;
+        var u = String(idx[routeCode]);
+        if (!/^https?:\/\//i.test(u)) u = '/' + u.replace(/^\.?\//, '');
+        return fetch(u + (u.indexOf('?') < 0 ? '?' : '&') + 'v=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (cj) {
+          var arr = (cj && cj.items) || [];
+          for (var i = 0; i < arr.length; i++) {
+            if (String(arr[i].code || '').toUpperCase() === routeCode) { earlyItem = arr[i]; break; }
+          }
+          return earlyItem;
+        });
+      }).catch(function () {});
+    } catch (e) {}
+  })();
+
   var oldSearch = window.v2search;
   window.v2search = function (v) {
     if (document.documentElement.getAttribute('data-route') === 'detail') {
@@ -207,6 +231,15 @@
     return cand.slice(0, 12).map(function (x) { return x.it; });
   }
 
+  function simGridHtml(similar) {
+    if (!similar || !similar.length) return '';
+    return '<div class="v2dp-sim-grid">' + similar.map(function (c) {
+      var cu = coverFor(c, 600) || c.cover || '';
+      var ct = titleOf(c);
+      return '<a class="v2dpsim" href="/movie/' + encodeURIComponent(c.code || '') + '"><div class="v2dpsim-thumb"><img loading="lazy" src="' + esc(cu) + '" alt="' + esc(c.code || '') + '"></div><div class="v2dpsim-body"><div class="v2dpsim-code">' + esc(c.code || '') + '</div><div class="v2dpsim-title" title="' + esc(ct) + '">' + esc(ct) + '</div></div></a>';
+    }).join('') + '</div>';
+  }
+
   var CSS = [
     'html[data-route="detail"] .ssr-layout{display:none}',
     'html[data-route="detail"] .ssr-head{position:sticky;top:0;z-index:40}',
@@ -370,12 +403,9 @@
     if (it.subtitle && /^https?:\/\//i.test(String(it.subtitle))) sub = '<div class="v2dp-subline">字幕：<a href="' + esc(it.subtitle) + '" target="_blank" rel="noopener">下载字幕</a></div>';
     var linksSmall = '';
     if (it.url && /^https?:\/\//i.test(String(it.url))) linksSmall += '<a class="v2dp-btn sm" href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB 页面</a>';
-    var similar = similarFor(it);
-    var simHtml = similar.length ? '<div class="v2dp-sim-grid">' + similar.map(function (c) {
-      var cu = coverFor(c, 600) || c.cover || '';
-      var ct = titleOf(c);
-      return '<a class="v2dpsim" href="/movie/' + encodeURIComponent(c.code || '') + '"><div class="v2dpsim-thumb"><img loading="lazy" src="' + esc(cu) + '" alt="' + esc(c.code || '') + '"></div><div class="v2dpsim-body"><div class="v2dpsim-code">' + esc(c.code || '') + '</div><div class="v2dpsim-title" title="' + esc(ct) + '">' + esc(ct) + '</div></div></a>';
-    }).join('') + '</div>' : '<div class="v2dp-empty">暂无相似推荐。</div>';
+    var catalogReady = !!(window.__v2ready && window.__v2items && window.__v2items.length > 1);
+    var similar = catalogReady ? similarFor(it) : [];
+    var simHtml = similar.length ? simGridHtml(similar) : (catalogReady ? '<div class="v2dp-empty">暂无相似推荐。</div>' : '<div class="v2dp-loading" id="v2dpSimLoading">相似推荐加载中…</div>');
 
     var html = '<section class="v2dp" id="v2dpPage">' +
       '<div class="v2dp-nav"><a href="/v2">← 返回资源库</a><span>' + esc(routeCode) + '</span></div>' +
@@ -408,7 +438,7 @@
         '</div>' +
         '<div class="v2dp-comment-list" id="v2dpCommentList"><div class="v2dp-loading">评论加载中…</div></div>' +
       '</section>' +
-      '<section class="v2dp-sec" id="v2dpSimilarSec"><div class="v2dp-sec-head"><h2>相似影片 <span class="v2dp-count">' + similar.length + '</span></h2></div>' + simHtml + '</section>' +
+      '<section class="v2dp-sec" id="v2dpSimilarSec"><div class="v2dp-sec-head"><h2>相似影片 <span class="v2dp-count">' + (catalogReady ? similar.length : '…') + '</span></h2></div>' + simHtml + '</section>' +
       '</section>';
 
     if (!root) {
@@ -452,6 +482,20 @@
       });
     });
     initComments();
+  }
+
+  function refreshSimilar() {
+    if (!current) return;
+    var sec = document.getElementById('v2dpSimilarSec');
+    if (!sec) return;
+    var similar = similarFor(current);
+    sec.innerHTML = '<div class="v2dp-sec-head"><h2>相似影片 <span class="v2dp-count">' + similar.length + '</span></h2></div>' + (similar.length ? simGridHtml(similar) : '<div class="v2dp-empty">暂无相似推荐。</div>');
+  }
+  function watchCatalog() {
+    (function tick() {
+      if (window.__v2ready && window.__v2items && window.__v2items.length > 1) { refreshSimilar(); return; }
+      setTimeout(tick, 150);
+    })();
   }
 
   // ---- comments ----
@@ -648,19 +692,24 @@
     var p2 = (window.v2loadJbMap ? window.v2loadJbMap() : Promise.resolve());
     return Promise.all([p1, p2]).catch(function () {});
   }
-  function boot() {
+  function bootWith(it) {
+    window.__v2detailItem = it;
+    mapsReady().then(function () { renderPage(it); watchCatalog(); }, function () { renderPage(it); watchCatalog(); });
+  }
+  function bootFromCatalog() {
     var it = window.v2findItem ? window.v2findItem(routeCode) : null;
     if (!it && window.__v2items) {
       for (var i = 0; i < window.__v2items.length; i++) {
         if (String(window.__v2items[i].code || '').toUpperCase() === routeCode) { it = window.__v2items[i]; break; }
       }
     }
-    if (!it) { renderMissing('没有找到这个作品，可能已下架或番号有误。'); return; }
-    mapsReady().then(function () { renderPage(it); }, function () { renderPage(it); });
+    if (it) bootWith(it);
+    else renderMissing('没有找到这个作品，可能已下架或番号有误。');
   }
   var waits = 0;
   (function waitData() {
-    if (window.__v2ready && window.__v2items) { boot(); return; }
+    if (earlyItem) { bootWith(earlyItem); return; }
+    if (window.__v2ready && window.__v2items) { bootFromCatalog(); return; }
     if (++waits > 300) { renderMissing('数据加载超时，请刷新重试。'); return; }
     setTimeout(waitData, 80);
   })();
