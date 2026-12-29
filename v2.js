@@ -231,7 +231,7 @@
     if (old) { old.remove(); return; }
     var f = document.createElement('iframe');
     f.id = 'v2prefsFrame';
-    f.src = '/v2prefs.html?embed=1&v=7';
+    f.src = '/v2prefs.html?embed=1&v=8';
     f.title = '外观与偏好';
     f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:calc(100vh - 84px);border:0;background:#0f1013;z-index:9000';
     var ov = document.createElement('div');
