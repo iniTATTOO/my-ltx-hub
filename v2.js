@@ -712,7 +712,7 @@
   }
   var q = document.createElement('div'); q.className = 'v2quick';
   q.innerHTML =
-    '<button type="button" class="tool filter-btn" data-q="filter" onclick="v2quick(this)" aria-haspopup="dialog" title="按分类、片商、资源、字幕筛选"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-filter"></use></svg><span>筛选</span></button>' +
+    '<button type="button" class="tool filter-btn" data-q="filter" onclick="v2openFilter(event)" aria-haspopup="dialog" title="按分类、片商、资源、字幕筛选"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-filter"></use></svg><span>筛选</span></button>' +
     '<button type="button" class="tool select-btn" data-q="multi" onclick="v2selMode(this)" aria-pressed="false" title="多选作品进行批量操作（按住 Shift 可连选）"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-checkSquare"></use></svg><span>多选</span></button>';
   var toolbar = document.querySelector('.ssr-toolbar');
   if (toolbar) toolbar.appendChild(q);
