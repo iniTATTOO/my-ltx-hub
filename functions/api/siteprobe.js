@@ -15,6 +15,18 @@ function collect(text, base) {
 
 export async function onRequestGet({ request }) {
   const u = new URL(request.url);
+  if (u.searchParams.get('u') && u.searchParams.get('raw')) {
+    const target = u.searchParams.get('u');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 24000);
+    try {
+      const r = await fetch(target, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ja,en-US;q=0.8,en;q=0.6' }, redirect: 'follow', signal: ctrl.signal });
+      const text = await r.text();
+      return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Upstream-Status': String(r.status), 'X-Upstream-Url': r.url.slice(0, 300), 'Cache-Control': 'no-store' } });
+    } catch (e) {
+      return new Response('FETCH_ERR ' + String(e).slice(0, 200), { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    } finally { clearTimeout(timer); }
+  }
   const targets = u.searchParams.get('u') ? [u.searchParams.get('u')] : [
     'https://www.giga-web.jp/',
     'https://www.max-a.co.jp/',
