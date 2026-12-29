@@ -281,14 +281,18 @@
       .catch(function () { window.__v2jbPromise = null; window.__v2jbFailed = true; return null; });
     return window.__v2jbPromise;
   };
+  function dmmCoverUrl(dmm) {
+    if (!dmm) return '';
+    if (dmm[0] === 'url') return dmm[1];
+    if (dmm[0] === 'pics') return 'https://pics.dmm.co.jp/digital/video/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
+    return 'https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
+  }
   window.v2coverUrl = function (it, w) {
     if (!it) return '';
     var P = window.v2readPrefs ? window.v2readPrefs() : {};
     if (P.dmmCover) {
       var dm = window.__v2dmmMap && window.__v2dmmMap[it.code];
-      if (dm) return dm[0] === 'pics'
-        ? ('https://pics.dmm.co.jp/digital/video/' + dm[2] + '/' + dm[2] + 'pl.jpg')
-        : ('https://awsimgsrc.dmm.co.jp/pics_dig/' + dm[1] + '/' + dm[2] + '/' + dm[2] + 'pl.jpg');
+      if (dm) return dmmCoverUrl(dm);
       var jb = window.__v2jbMap && window.__v2jbMap[it.code];
       if (jb) return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent('https://www.javbus.com' + jb);
     }
@@ -339,9 +343,7 @@
         var dmm = (P.dmmCover && window.__v2dmmMap) ? window.__v2dmmMap[c.dataset.code] : null;
         var jb = (P.dmmCover && !dmm && window.__v2jbMap) ? window.__v2jbMap[c.dataset.code] : null;
         if (dmm) {
-          var du = dmm[0] === 'pics'
-            ? ('https://pics.dmm.co.jp/digital/video/' + dmm[2] + '/' + dmm[2] + 'pl.jpg')
-            : ('https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg');
+          var du = dmmCoverUrl(dmm);
           if (im.getAttribute('src') !== du) {
             im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
             im.setAttribute('src', du);
