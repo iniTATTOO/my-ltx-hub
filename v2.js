@@ -33,7 +33,7 @@
     if (link) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
       act = '<button class="v2btn cbtn" type="button" onclick="copyLink(this,event)">✎ ' + esc(label) + '</button>' +
-        '<button class="v2btn abtn" type="button" onclick="addDl(this,event)">＋ 添加下载</button>';
+        '<button class="v2btn abtn" type="button" onclick="addDl(this,event)">＋ 添加到下载</button>';
     } else {
       act = '<span class="ssr-act-ph">暂无链接</span>';
     }
@@ -45,6 +45,7 @@
       '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
+      '<button class="v2selbox" type="button" aria-label="选择 ' + code + '" onclick="v2selToggle(event,this.closest(\'.v2card\'))"></button>' +
       '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
       sub + '<div class="ssr-body"><h2 class="ssr-title" style="cursor:pointer" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code)" title="查看详情">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
       '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
@@ -78,7 +79,7 @@
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
-      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
+      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加到下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
       if (window.__v2state) window.__v2state.total = arr.length;
       try {
         var okCnt = 0; var actorCnt = {};
@@ -403,13 +404,13 @@
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="筛选">筛选</button>' +
     '<button type="button" class="v2qq" data-q="sub" onclick="v2quick(this)" title="只看有字幕的作品">字幕</button>' +
     '<button type="button" class="v2qq" data-q="translate" onclick="v2translatePage(this)" title="把当前看到的作品标题翻译成中文（Google，缓存在本机）">翻译</button>' +
-    '<button type="button" class="v2qq" data-q="multi" onclick="v2quick(this)" title="多选（开发中）">多选</button>';
+    '<button type="button" class="v2qq" data-q="multi" onclick="v2selMode(this)" title="多选作品进行批量操作（按住 Shift 可连选）">多选</button>';
   if (wrap && wrap.parentNode) wrap.parentNode.insertBefore(q, wrap); else head.appendChild(q);
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
     if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; stt.limit = 60; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn && stt.subOnly); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
-    if (k === 'multi') { if (window.toast) toast('多选批量操作还在开发中，先用搜索 / 左侧女优筛选'); return; }
+    if (k === 'multi') { if (window.v2selMode) window.v2selMode(btn); return; }
     if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
     else if (k === 'recommend') window.v2sortCards('rank');
     document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn); });
@@ -705,218 +706,673 @@
     };
     setTimeout(function () { if (window.v2authMe) window.v2authMe(); }, 1000);
   })();
-  (function () {
-    var DL = {
-      aria2: { rpc: 'http://localhost:6800/jsonrpc', secret: '', dir: '' },
-      qbit: { url: 'http://localhost:8080', username: 'admin', password: '', dir: '', category: '' },
-      bitcomet: { url: 'http://127.0.0.1:8080', username: 'admin', password: '', dir: '' }
+/* v2 download core + settings dialog — restored from original site (mark / 115 / aria2 / qBittorrent / CloudDrive2) */
+(function () {
+  var DOWNLOAD_KEY = 'ltx.download';
+  var DL_DEF = {
+    method: '115', chosen: false, dir115: '',
+    aria2: { rpc: 'http://localhost:6800/jsonrpc', secret: '', dir: '' },
+    qbit: { url: 'http://localhost:8080', username: 'admin', password: '', dir: '', category: '' },
+    cd2: { url: 'http://localhost:19798', token: '', username: '', password: '', dir: '' },
+    askResourceOnDownload: true, downloadSubtitle: false
+  };
+  var METHODS = [['mark', '标记（仅本地记录）'], ['115', '115 云下载'], ['aria2', 'aria2'], ['qbit', 'qBittorrent'], ['cd2', 'CloudDrive2']];
+  function es(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function readDownload() {
+    var e = {};
+    try { e = JSON.parse(localStorage.getItem(DOWNLOAD_KEY) || '{}') || {}; } catch (x) {}
+    if (!e || typeof e !== 'object' || Array.isArray(e)) e = {};
+    var m = String(e.method || DL_DEF.method);
+    if (!METHODS.some(function (x) { return x[0] === m; })) m = DL_DEF.method;
+    return {
+      method: m,
+      chosen: typeof e.chosen === 'boolean' ? e.chosen : ('method' in e),
+      dir115: typeof e.dir115 === 'string' ? e.dir115 : '',
+      aria2: Object.assign({}, DL_DEF.aria2, (e.aria2 && typeof e.aria2 === 'object') ? e.aria2 : {}),
+      qbit: Object.assign({}, DL_DEF.qbit, (e.qbit && typeof e.qbit === 'object') ? e.qbit : {}),
+      cd2: Object.assign({}, DL_DEF.cd2, (e.cd2 && typeof e.cd2 === 'object') ? e.cd2 : {}),
+      askResourceOnDownload: typeof e.askResourceOnDownload === 'boolean' ? e.askResourceOnDownload : DL_DEF.askResourceOnDownload,
+      downloadSubtitle: typeof e.downloadSubtitle === 'boolean' ? e.downloadSubtitle : DL_DEF.downloadSubtitle
     };
-    var METHODS = [['115', '115 云端下载'], ['aria2', 'aria2'], ['qbit', 'qBittorrent'], ['bitcomet', 'BitComet'], ['thunder', '迅雷']];
-    var s = document.createElement('style');
-    s.id = 'v2dlCss';
-    s.textContent =
-      '.v2dl-overlay{position:fixed;inset:0;z-index:9800;background:rgba(4,5,9,.74);display:flex;align-items:center;justify-content:center;padding:20px}' +
-      '.v2dl-box{width:min(520px,100%);max-height:92vh;overflow:auto;background:#181a21;border:1px solid #2b2e39;border-radius:18px;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#e8e8ee;box-sizing:border-box}' +
-      '.v2dl-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}' +
-      '.v2dl-h h2{font-size:16px;margin:0;font-weight:700;color:#f2f2f5}' +
-      '.v2dl-x{border:1px solid #30333d;background:#1d2028;color:#c1c3cc;border-radius:50%;width:30px;height:30px;font-size:18px;line-height:1;cursor:pointer}' +
-      '.v2dl-note{font-size:12px;line-height:1.65;color:#979aa8;margin:6px 0 10px}' +
-      '.v2dl-note code{color:#c1c6d4;font-family:ui-monospace,Consolas,monospace;font-size:11px}' +
-      '.v2dl-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#cdd0da;background:#11131a;border:1px solid #2a2d37;border-radius:10px;padding:9px 11px;margin-bottom:10px}' +
-      '.v2dl-status b{font-weight:600;color:#8fe0b0}' +
-      '.v2dl-status b.off{color:#ff8a8a}' +
-      '.v2dl-link{color:#7ea4ff;border:0;background:none;padding:0;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}' +
-      '.v2dl-link:hover{text-decoration:underline}' +
-      '.v2dl-f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b6b9c3;margin-top:10px}' +
-      '.v2dl-f input,.v2dl-f select{height:38px;border-radius:9px;border:1px solid #343742;background:#111319;color:#e8e8ed;padding:0 10px;font-family:inherit;font-size:13px;outline:none;box-sizing:border-box;width:100%}' +
-      '.v2dl-f input:focus,.v2dl-f select:focus{border-color:#4b7dff}' +
-      '.v2dl-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}' +
-      '@media(max-width:560px){.v2dl-row2{grid-template-columns:1fr}}' +
-      '.v2dl-group{display:none}.v2dl-group.on{display:block}' +
-      '.v2dl-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}' +
-      '.v2dl-btn{height:38px;border-radius:9px;border:1px solid #383c49;background:#242731;color:#e7e8ed;padding:0 16px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}' +
-      '.v2dl-btn:hover{border-color:#5a5f70}' +
-      '.v2dl-btn.primary{background:#3f6fff;border-color:#3f6fff;color:#fff;font-weight:700}' +
-      '.v2dl-btn.primary:hover{background:#5580ff}' +
-      '.v2dl-spacer{flex:1}' +
-      '.v2dl-hist{display:flex;flex-direction:column;gap:6px}' +
-      '.v2dl-hi{display:flex;align-items:center;gap:10px;padding:8px 9px;background:#11131a;border:1px solid #252833;border-radius:9px}' +
-      '.v2dl-hi img{width:34px;height:46px;object-fit:cover;border-radius:5px;background:#20232c;flex:0 0 34px}' +
-      '.v2dl-hi .t{min-width:0;flex:1}' +
-      '.v2dl-hi .code{font-size:12px;font-weight:700;color:#e8e8ee}' +
-      '.v2dl-hi .sub{font-size:11px;color:#8b8e9c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}' +
-      '.v2dl-badge{font-size:10px;padding:2px 6px;border-radius:999px;white-space:nowrap}' +
-      '.v2dl-badge.ok{background:#143524;color:#6fe0a1}' +
-      '.v2dl-badge.fail{background:#3a1c20;color:#ff8b93}' +
-      '.v2dl-empty{font-size:12px;color:#8b8e9c;padding:16px 0;text-align:center}' +
-      '.v2sub-ta{width:100%;min-height:180px;background:#111319;border:1px solid #343742;border-radius:10px;color:#e8e8ee;padding:10px;font:inherit;font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box;outline:none}' +
-      '.v2sub-ta:focus{border-color:#4b7dff}' +
-      '.v2sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#8b8e9c;margin-top:6px}' +
-      '.v2sub-msg{color:#ff8a8a;text-align:right}' +
-      '.v2sub-msg.ok{color:#8fe0b0}' +
-      'html[data-theme="light"] .v2dl-box{background:#fff;border-color:#e2e5ec;color:#222}' +
-      'html[data-theme="light"] .v2dl-h h2{color:#1a1a1e}' +
-      'html[data-theme="light"] .v2dl-x{background:#f2f3f7;border-color:#d8dbe3;color:#555}' +
-      'html[data-theme="light"] .v2dl-status{background:#f5f6f9;border-color:#e1e3e9;color:#444}' +
-      'html[data-theme="light"] .v2dl-f input,html[data-theme="light"] .v2dl-f select{background:#fff;border-color:#d8dbe3;color:#222}' +
-      'html[data-theme="light"] .v2dl-btn{background:#eef0f4;border-color:#d9dce3;color:#222}' +
-      'html[data-theme="light"] .v2dl-hi{background:#f7f8fa;border-color:#e5e7ed}' +
-      'html[data-theme="light"] .v2dl-hi .code{color:#1a1a1e}' +
-      'html[data-theme="light"] .v2dl-note{color:#666}' +
-      'html[data-theme="light"] .v2dl-note code{color:#444}';
-    s.textContent += 'html[data-theme="light"] .v2sub-ta{background:#fff;border-color:#d8dbe3;color:#222}';
-    document.head.appendChild(s);
-    function es(v) {
-      return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-      });
-    }
-    function loadDl() {
-      var o = {};
-      try { o = JSON.parse(localStorage.getItem('ltx.download') || '{}') || {}; } catch (e) {}
-      var m = String(o.method || '115');
-      if (!METHODS.some(function (x) { return x[0] === m; })) m = '115';
-      return {
-        method: m,
-        dir115: o.dir115 || '',
-        aria2: Object.assign({}, DL.aria2, o.aria2 || {}),
-        qbit: Object.assign({}, DL.qbit, o.qbit || {}),
-        bitcomet: Object.assign({}, DL.bitcomet, o.bitcomet || {})
-      };
-    }
-    function val(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
-    function scriptState() {
-      var v = parseInt(document.documentElement.dataset.ltx115 || '0', 10) || 0;
-      if (v >= 4) return ['已安装 v' + v + '（最新）', true];
-      if (v > 0) return ['已安装 v' + v + '，建议更新到最新', false];
-      return ['未检测到油猴脚本', false];
-    }
-    function bindClose() {
-      if (window.__v2dlKey) window.removeEventListener('keydown', window.__v2dlKey);
-      var fn = function (e) { if (e.key === 'Escape') window.v2dlClose(); };
-      window.__v2dlKey = fn;
-      window.addEventListener('keydown', fn);
-    }
-    window.v2dlClose = function () {
-      ['v2dlWrap', 'v2dlHistWrap'].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove(); });
-      if (window.__v2dlKey) { window.removeEventListener('keydown', window.__v2dlKey); window.__v2dlKey = null; }
-    };
-    window.v2openDl = function (ev) {
-      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-      if (document.getElementById('v2dlWrap')) { window.v2dlClose(); return; }
-      window.v2dlClose();
-      var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
-      var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
-      var d = loadDl();
-      var st = scriptState();
-      var opts = METHODS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === d.method ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
-      var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载设置</h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
-        '<div class="v2dl-status">油猴脚本：<b class="' + (st[1] ? '' : 'off') + '">' + st[0] + '</b><span class="v2dl-spacer"></span>' +
-        '<a class="v2dl-link" href="/ltx-115.user.js" download="ltx-115.user.js">下载原站脚本</a>' +
-        '<button class="v2dl-link" type="button" onclick="v2dlCopyScript()">复制脚本</button>' +
-        '<button class="v2dl-link" type="button" onclick="v2openDlHistory(event)">下载记录 →</button></div>' +
-        '<p class="v2dl-note">脚本使用原站那份 <b>ltx-115.user.js</b>（原样未改写）。启用后，卡片「添加下载」会通过它提交到下面的方式；设置保存在 <code>ltx.download</code>，与旧版共用。</p>' +
-        '<label class="v2dl-f">下载方式<select id="v2dlMethod" onchange="v2dlMethodChange()">' + opts + '</select></label>' +
-        '<div class="v2dl-group" data-m="115"><label class="v2dl-f">115 保存目录<input id="v2dlDir115" placeholder="留空使用 115 默认目录" value="' + es(d.dir115) + '"></label></div>' +
-        '<div class="v2dl-group" data-m="aria2">' +
-          '<label class="v2dl-f">aria2 RPC 地址<input id="v2dlAriaRpc" value="' + es(d.aria2.rpc) + '"></label>' +
-          '<div class="v2dl-row2"><label class="v2dl-f">RPC 密钥（token，可选）<input id="v2dlAriaSecret" value="' + es(d.aria2.secret) + '"></label><label class="v2dl-f">保存目录<input id="v2dlAriaDir" placeholder="例如 D:\\Downloads" value="' + es(d.aria2.dir) + '"></label></div>' +
-        '</div>' +
-        '<div class="v2dl-group" data-m="qbit">' +
-          '<label class="v2dl-f">qBittorrent 地址<input id="v2dlQbitUrl" value="' + es(d.qbit.url) + '"></label>' +
-          '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlQbitUser" value="' + es(d.qbit.username) + '"></label><label class="v2dl-f">密码<input id="v2dlQbitPass" type="password" value="' + es(d.qbit.password) + '"></label></div>' +
-          '<div class="v2dl-row2"><label class="v2dl-f">保存目录<input id="v2dlQbitDir" placeholder="留空使用默认目录" value="' + es(d.qbit.dir) + '"></label><label class="v2dl-f">分类<input id="v2dlQbitCat" placeholder="可选" value="' + es(d.qbit.category) + '"></label></div>' +
-        '</div>' +
-        '<div class="v2dl-group" data-m="bitcomet">' +
-          '<label class="v2dl-f">BitComet 地址<input id="v2dlBitUrl" value="' + es(d.bitcomet.url) + '"></label>' +
-          '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlBitUser" value="' + es(d.bitcomet.username) + '"></label><label class="v2dl-f">密码<input id="v2dlBitPass" type="password" value="' + es(d.bitcomet.password) + '"></label></div>' +
-          '<label class="v2dl-f">保存目录<input id="v2dlBitDir" placeholder="例如 D:\\Downloads" value="' + es(d.bitcomet.dir) + '"></label>' +
-        '</div>' +
-        '<div class="v2dl-group" data-m="thunder"><p class="v2dl-note">迅雷由本机 thunder:// 协议直接唤起，无需填写地址或密码。</p></div>' +
-        '<div class="v2dl-actions"><button class="v2dl-btn" type="button" onclick="v2dlClose()">取消</button><button class="v2dl-btn primary" type="button" onclick="v2dlSave()">保存设置</button></div></div>';
-      var wrap = document.createElement('div');
-      wrap.id = 'v2dlWrap'; wrap.className = 'v2dl-overlay';
-      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载设置');
-      wrap.innerHTML = h;
-      wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
-      document.body.appendChild(wrap);
-      window.v2dlMethodChange();
-      bindClose();
-    };
-    window.v2dlMethodChange = function () {
-      var el = document.getElementById('v2dlMethod'); if (!el) return;
-      document.querySelectorAll('.v2dl-group').forEach(function (g) { g.classList.toggle('on', g.dataset.m === el.value); });
-    };
-    window.v2dlSave = function () {
+  }
+  window.v2readDownload = readDownload;
+  function targetFor(method, s) {
+    if (method === 'mark') return { type: 'mark' };
+    if (method === '115') return { type: '115', dir: String(s.dir115 || '').trim() };
+    if (method === 'aria2') return { type: 'aria2', rpc: s.aria2.rpc, secret: s.aria2.secret, dir: s.aria2.dir };
+    if (method === 'qbit') return { type: 'qbit', url: s.qbit.url, username: s.qbit.username, password: s.qbit.password, dir: s.qbit.dir, category: s.qbit.category };
+    if (method === 'cd2') return { type: 'cd2', url: s.cd2.url, token: s.cd2.token, username: s.cd2.username, password: s.cd2.password, dir: s.cd2.dir };
+    return { type: '115', dir: '' };
+  }
+  window.v2dlTarget = targetFor;
+  function userscriptVersion() { return parseInt(document.documentElement.dataset.ltx115 || '0', 10) || 0; }
+  function scriptState() {
+    var v = userscriptVersion();
+    if (v >= 5) return ['已启用油猴脚本（最新）', true];
+    if (v === 4) return ['已安装旧版油猴脚本 v4，建议更新（CloudDrive2 / 测试连接需要新版）', false];
+    if (v > 0) return ['已安装旧版油猴脚本 v' + v + '，请更新', false];
+    return ['未检测到油猴脚本', false];
+  }
+  window.v2sendUserRequest = function (eventName, payload, timeout) {
+    return new Promise(function (resolve) {
+      var id = 'req' + Date.now() + Math.random().toString(36).slice(2, 7);
+      var done = false;
+      function finish(res) {
+        if (done) return; done = true;
+        try { document.removeEventListener('ltx115:result', onRes); } catch (e) {}
+        resolve(res || { ok: false, msg: '脚本未返回结果' });
+      }
+      function onRes(e) {
+        try { var d = JSON.parse(e.detail); if (d && d.id === id) finish(d); } catch (x) {}
+      }
+      document.addEventListener('ltx115:result', onRes);
       try {
-        var s2 = {
-          method: val('v2dlMethod'), chosen: true, dir115: val('v2dlDir115'),
-          aria2: { rpc: val('v2dlAriaRpc'), secret: val('v2dlAriaSecret'), dir: val('v2dlAriaDir') },
-          qbit: { url: val('v2dlQbitUrl'), username: val('v2dlQbitUser'), password: val('v2dlQbitPass'), dir: val('v2dlQbitDir'), category: val('v2dlQbitCat') },
-          bitcomet: { url: val('v2dlBitUrl'), username: val('v2dlBitUser'), password: val('v2dlBitPass'), dir: val('v2dlBitDir') },
-          thunder: {}
-        };
-        localStorage.setItem('ltx.download', JSON.stringify(s2));
-        if (window.toast) toast('下载设置已保存');
-        window.v2dlClose();
-      } catch (e) { if (window.toast) toast('保存失败：' + e.message); }
-    };
-    function copyFallback(t) {
-      var ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); } catch (e) {}
-      ta.remove();
-    }
-    window.v2dlCopyScript = function () {
-      fetch('/ltx-115.user.js', { cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.text();
-      }).then(function (t) {
-        var done = function () { if (window.toast) toast('已复制原站 ltx-115.user.js 脚本代码（' + t.length + ' 字符）'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, function () { copyFallback(t); done(); });
-        else { copyFallback(t); done(); }
-      }).catch(function (e) { if (window.toast) toast('复制失败：' + e.message); });
-    };
-    window.v2openDlHistory = function (ev) {
-      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-      if (document.getElementById('v2dlHistWrap')) { window.v2dlClose(); return; }
-      window.v2dlClose();
-      var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
-      var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
-      var arr = [];
-      try { arr = JSON.parse(localStorage.getItem('ltx.dlHistory') || '[]') || []; } catch (e) {}
-      if (!Array.isArray(arr)) arr = [];
-      var viaName = { '115': '115', aria2: 'aria2', qbit: 'qBittorrent', bitcomet: 'BitComet', thunder: '迅雷', copy: '复制链接' };
-      var rows = '';
-      arr.slice(0, 200).forEach(function (x) {
-        var date = ''; try { date = new Date(x.at).toLocaleString('zh-CN', { hour12: false }); } catch (e) {}
-        rows += '<div class="v2dl-hi">' + (x.cover ? '<img loading="lazy" src="' + es(x.cover) + '" alt="">' : '') +
-          '<div class="t"><div class="code">' + es(x.code || x.title || '') + '</div><div class="sub">' + es(x.title || '') + '</div></div>' +
-          '<div class="sub" style="text-align:right;white-space:nowrap">' + es(viaName[x.via] || x.via || '') + '<br>' + es(date) + '</div>' +
-          '<span class="v2dl-badge ' + (x.ok ? 'ok' : 'fail') + '">' + (x.ok ? '成功' : '失败') + '</span></div>';
+        var data = Object.assign({ id: id }, payload || {});
+        document.dispatchEvent(new CustomEvent(eventName, { detail: JSON.stringify(data) }));
+      } catch (e) { finish({ ok: false, msg: (e && e.message) || '发送失败' }); return; }
+      setTimeout(function () { finish({ ok: false, msg: '脚本没有响应（是否已安装/启用油猴脚本？）' }); }, timeout || 32000);
+    });
+  };
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).catch(function () { fallbackCopy(t); });
+    fallbackCopy(t); return Promise.resolve();
+  }
+  function fallbackCopy(t) {
+    var ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+  window.v2copyText = copyText;
+  window.v2userscriptVersion = userscriptVersion;
+  window.v2findItem = function (code) {
+    var arr = window.__v2items || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].code === code) return arr[i];
+    return null;
+  };
+  function historyAdd(it, via, ok, msg) {
+    try {
+      var a = [];
+      try { a = JSON.parse(localStorage.getItem('ltx.dlHistory') || '[]') || []; } catch (e) {}
+      if (!Array.isArray(a)) a = [];
+      var old = null;
+      for (var i = 0; i < a.length; i++) if (a[i] && a[i].code === it.code) { old = a[i]; break; }
+      if (old) a = a.filter(function (x) { return x !== old; });
+      var now = Date.now();
+      a.unshift({
+        code: it.code, at: now, ok: !!ok, via: via, msg: msg || '',
+        n: old ? ((old.n || 0) + 1) : 1, first: old ? (old.first || old.at || now) : now,
+        title: it.title_zh || it.title || it.code || '', link: it.link || '', cover: it.cover || ''
       });
-      if (!rows) rows = '<div class="v2dl-empty">还没有下载记录。在卡片上点「添加下载」后会出现在这里。</div>';
-      var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载记录 <span style="font-size:11px;color:#8b8e9c;font-weight:400">共 ' + arr.length + ' 条</span></h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
-        '<p class="v2dl-note">记录保存在本机 <code>ltx.dlHistory</code>，最多保留 500 条；成功与失败都会记录。</p>' +
-        '<div class="v2dl-hist">' + rows + '</div>' +
-        '<div class="v2dl-actions"><button class="v2dl-link" type="button" onclick="v2dlClose();v2openDl(event)">← 下载设置</button><span class="v2dl-spacer"></span>' +
-        (arr.length ? '<button class="v2dl-btn" type="button" onclick="v2dlClearHist()">清空记录</button>' : '') +
-        '<button class="v2dl-btn primary" type="button" onclick="v2dlClose()">关闭</button></div></div>';
-      var wrap = document.createElement('div');
-      wrap.id = 'v2dlHistWrap'; wrap.className = 'v2dl-overlay';
-      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载记录');
-      wrap.innerHTML = h;
-      wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
-      bindClose();
-      document.body.appendChild(wrap);
-    };
-    window.v2dlClearHist = function () {
-      if (!confirm('确定清空本机下载记录？')) return;
-      localStorage.removeItem('ltx.dlHistory');
+      localStorage.setItem('ltx.dlHistory', JSON.stringify(a.slice(0, 500)));
+    } catch (e) {}
+  }
+  window.v2historyAdd = historyAdd;
+  function removeFavs(items) {
+    try {
+      var P = window.v2readPrefs ? window.v2readPrefs() : {};
+      if (!P.unfavAfterDownload) return;
+      var fa = new Set(JSON.parse(localStorage.getItem('v2.favs') || '[]'));
+      items.forEach(function (it) { fa.delete(it.code); });
+      localStorage.setItem('v2.favs', JSON.stringify(Array.from(fa)));
+      if (window.v2syncFav) window.v2syncFav();
+    } catch (e) {}
+  }
+  function primaryLink(it) {
+    var arr = (it.links && it.links.length) ? it.links : (it.link ? [it.link] : []);
+    for (var i = 0; i < arr.length; i++) {
+      var v = arr[i];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+      if (v && typeof v === 'object') { var u = v.url || v.link || ''; if (u && String(u).trim()) return String(u).trim(); }
+    }
+    return '';
+  }
+  function allLinks(it) {
+    var arr = (it.links && it.links.length) ? it.links : (it.link ? [it.link] : []);
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var v = arr[i];
+      if (typeof v === 'string' && v.trim()) out.push(v.trim());
+      else if (v && typeof v === 'object') { var u = v.url || v.link || ''; if (u && String(u).trim()) out.push(String(u).trim()); }
+    }
+    return out;
+  }
+  function subtitleFor(it, s, method) {
+    if (!s.downloadSubtitle || ['115', 'aria2', 'cd2'].indexOf(method) < 0) return null;
+    var u = String(it.subtitle || '').trim();
+    if (!/^https?:/i.test(u) || !/\.srt(?:\?|#|$)/i.test(u)) return null;
+    return { url: u, name: (it.code || 'video') + '.srt' };
+  }
+  function markItems(items) {
+    items = (items || []).filter(Boolean);
+    if (!items.length) return 0;
+    items.forEach(function (it) { historyAdd(it, 'mark', true, ''); });
+    removeFavs(items);
+    if (window.__v2apply) window.__v2apply();
+    return items.length;
+  }
+  window.v2markItems = markItems;
+  function pickResource(it, cb) {
+    var old = document.getElementById('v2pickWrap'); if (old) old.remove();
+    var links = allLinks(it);
+    var rows = links.map(function (u, i) {
+      var name = ''; var mm = /[?&]dn=([^&]+)/i.exec(u); if (mm) { try { name = decodeURIComponent(mm[1].replace(/\+/g, ' ')); } catch (e) {} }
+      if (!name && u.indexOf('ed2k://') === 0) name = u.split('|')[2] || '';
+      if (!name) name = '资源 ' + (i + 1);
+      var size = ''; if (u.indexOf('ed2k://') === 0) { var p = u.split('|'); var sz = Number(p[3]) || 0; if (sz > 0) size = window.v2sizeStr ? window.v2sizeStr(sz) : (sz >= 1073741824 ? (sz / 1073741824).toFixed(1) + 'G' : Math.round(sz / 1048576) + 'M'); }
+      return '<button class="v2pick-item" type="button" data-idx="' + i + '"><span class="v2pick-name">' + es(name) + '</span>' + (size ? '<span class="v2pick-size">' + es(size) + '</span>' : '') + '</button>';
+    }).join('');
+    var wrap = document.createElement('div');
+    wrap.id = 'v2pickWrap'; wrap.className = 'v2dl-overlay';
+    wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '选择资源');
+    wrap.innerHTML = '<div class="v2dl-box" style="width:min(520px,100%)"><div class="v2dl-h"><h2>选择资源 <span class="v2dt-code">' + es(it.code || '') + '</span></h2><button class="v2dl-x" type="button" aria-label="关闭">×</button></div><p class="v2dl-note">该作品有多个资源，选择一个版本添加到下载。</p><div class="v2pick-list">' + rows + '</div></div>';
+    wrap.addEventListener('click', function (e) {
+      if (e.target === wrap || (e.target.closest && e.target.closest('.v2dl-x'))) { wrap.remove(); return; }
+      var b = e.target.closest && e.target.closest('.v2pick-item');
+      if (b) { var idx = Number(b.dataset.idx) || 0; wrap.remove(); cb(links[idx]); }
+    });
+    document.body.appendChild(wrap);
+  }
+  function doAddItem(it, link, btn) {
+    var s = readDownload();
+    var method = s.method || '115';
+    if (method === 'mark') {
+      markItems([it]);
+      if (window.toast) toast('已标记 ' + it.code + ' 为已下载');
+      return;
+    }
+    var version = userscriptVersion();
+    if (version === 0) {
+      if (method === '115') {
+        copyText(link);
+        try { window.open('https://115.com/?tab=offline&mode=wangpan', '_blank', 'noopener'); } catch (e) {}
+        if (window.toast) toast('未检测到油猴脚本，已复制链接并打开 115 云下载');
+        return;
+      }
+      if (window.toast) toast('未检测到油猴脚本，请先在下载设置里安装/更新');
+      return;
+    }
+    if (method === 'cd2' && version < 5) {
+      if (window.toast) toast('CloudDrive2 需要更新到最新版油猴脚本');
+      return;
+    }
+    if (btn && btn.dataset.busy === '1') return;
+    var old = btn ? btn.textContent : '';
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = '添加中…'; }
+    window.v2sendUserRequest('ltx115:add', { urls: [link], target: targetFor(method, s), subtitle: subtitleFor(it, s, method) }, 32000).then(function (res) {
+      if (btn) { btn.disabled = false; delete btn.dataset.busy; }
+      if (res && res.ok) {
+        historyAdd(it, method, true, res.msg || '');
+        if (btn) { btn.textContent = '✓ 已添加'; btn.classList.add('abtn'); }
+        if (window.toast) toast(it.code + ' 已添加' + (res.msg ? ('（' + res.msg + '）') : ''));
+        removeFavs([it]);
+        if (window.__v2apply && (window.v2readPrefs && window.v2readPrefs().hideDownloaded)) window.__v2apply();
+      } else {
+        var msg = (res && res.msg) || '未知错误';
+        historyAdd(it, method, false, msg);
+        if (btn) btn.textContent = old || '＋ 添加到下载';
+        if (window.toast) toast(it.code + ' 添加失败：' + msg);
+      }
+    });
+  }
+  window.addDl = function (btn, ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    if (!card) return;
+    var code = card.dataset.code;
+    var it = window.v2findItem(code);
+    if (!it) {
+      var lk = card.dataset.link || '';
+      it = { code: code, title: card.dataset.title || code, link: lk, links: lk ? [lk] : [], subtitle: '', cover: card.dataset.cover || '', size: Number(card.dataset.size) || 0 };
+    }
+    var links = allLinks(it);
+    if (!links.length) { if (window.toast) toast('这个作品暂无链接'); return; }
+    var s = readDownload();
+    if (links.length > 1 && s.askResourceOnDownload) {
+      pickResource(it, function (link) { doAddItem(it, link, btn); });
+    } else {
+      doAddItem(it, links[0], btn);
+    }
+  };
+  window.v2batchAdd = function (items) {
+    items = (items || []).filter(Boolean);
+    var usable = items.filter(function (it) { return primaryLink(it); });
+    if (!usable.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
+    var s = readDownload();
+    var method = s.method || '115';
+    if (method === 'mark') { var mc = markItems(usable); if (window.toast) toast('已标记 ' + mc + ' 部为已下载'); return; }
+    var urls = usable.map(primaryLink);
+    var version = userscriptVersion();
+    if (version === 0) {
+      if (method === '115') {
+        copyText(urls.join('\n'));
+        try { window.open('https://115.com/?tab=offline&mode=wangpan', '_blank', 'noopener'); } catch (e) {}
+        if (window.toast) toast('未检测到油猴脚本，已复制 ' + urls.length + ' 个链接并打开 115 云下载');
+        return;
+      }
+      if (window.toast) toast('未检测到油猴脚本，请先在下载设置里安装/更新');
+      return;
+    }
+    if (method === 'cd2' && version < 5) { if (window.toast) toast('CloudDrive2 需要更新到最新版油猴脚本'); return; }
+    if (window.toast) toast('正在添加 ' + usable.length + ' 部到下载…');
+    window.v2sendUserRequest('ltx115:add', { urls: urls, target: targetFor(method, s), subtitle: null }, 32000).then(function (res) {
+      if (res && res.ok) {
+        usable.forEach(function (it) { historyAdd(it, method, true, res.msg || ''); });
+        removeFavs(usable);
+        if (window.toast) toast('已添加 ' + usable.length + ' 部' + (res.msg ? ('（' + res.msg + '）') : ''));
+        if (window.__v2apply && (window.v2readPrefs && window.v2readPrefs().hideDownloaded)) window.__v2apply();
+      } else {
+        var msg = (res && res.msg) || '未知错误';
+        usable.forEach(function (it) { historyAdd(it, method, false, msg); });
+        if (window.toast) toast('批量添加失败：' + msg);
+      }
+    });
+  };
+
+  // Styles (kept from previous dialog, extended with restored options / selection UI is separate).
+  var s = document.createElement('style');
+  s.id = 'v2dlCss';
+  s.textContent =
+    '.v2dl-overlay{position:fixed;inset:0;z-index:9800;background:rgba(4,5,9,.74);display:flex;align-items:center;justify-content:center;padding:20px}' +
+    '.v2dl-box{width:min(560px,100%);max-height:92vh;overflow:auto;background:#181a21;border:1px solid #2b2e39;border-radius:18px;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#e8e8ee;box-sizing:border-box}' +
+    '.v2dl-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}' +
+    '.v2dl-h h2{font-size:16px;margin:0;font-weight:700;color:#f2f2f5}' +
+    '.v2dl-x{border:1px solid #30333d;background:#1d2028;color:#c1c3cc;border-radius:50%;width:30px;height:30px;font-size:18px;line-height:1;cursor:pointer}' +
+    '.v2dl-note{font-size:12px;line-height:1.65;color:#979aa8;margin:6px 0 10px}' +
+    '.v2dl-note code{color:#c1c6d4;font-family:ui-monospace,Consolas,monospace;font-size:11px}' +
+    '.v2dl-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#cdd0da;background:#11131a;border:1px solid #2a2d37;border-radius:10px;padding:9px 11px;margin-bottom:10px}' +
+    '.v2dl-status b{font-weight:600;color:#8fe0b0}' +
+    '.v2dl-status b.off{color:#ff8a8a}' +
+    '.v2dl-link{color:#7ea4ff;border:0;background:none;padding:0;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}' +
+    '.v2dl-link:hover{text-decoration:underline}' +
+    '.v2dl-f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b6b9c3;margin-top:10px}' +
+    '.v2dl-f input,.v2dl-f select{height:38px;border-radius:9px;border:1px solid #343742;background:#111319;color:#e8e8ed;padding:0 10px;font-family:inherit;font-size:13px;outline:none;box-sizing:border-box;width:100%}' +
+    '.v2dl-f input:focus,.v2dl-f select:focus{border-color:#4b7dff}' +
+    '.v2dl-hint{font-size:11px;color:#7f8392;line-height:1.5}' +
+    '.v2dl-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}' +
+    '@media(max-width:560px){.v2dl-row2{grid-template-columns:1fr}}' +
+    '.v2dl-group{display:none}.v2dl-group.on{display:block}' +
+    '.v2dl-checks{display:flex;flex-direction:column;gap:8px;margin-top:12px}' +
+    '.v2dl-checks label{display:flex;align-items:center;gap:8px;font-size:12px;color:#cdd0da;cursor:pointer}' +
+    '.v2dl-checks input{width:15px;height:15px;accent-color:#ff5c7a}' +
+    '.v2dl-checks small{color:#7e8290;font-size:11px}' +
+    '.v2dl-testrow{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}' +
+    '.v2dl-testmsg{font-size:12px;color:#9aa0b0}' +
+    '.v2dl-testmsg.ok{color:#8fe0b0}.v2dl-testmsg.err{color:#ff8a8a}' +
+    '.v2dl-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}' +
+    '.v2dl-btn{height:38px;border-radius:9px;border:1px solid #383c49;background:#242731;color:#e7e8ed;padding:0 16px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}' +
+    '.v2dl-btn:hover{border-color:#5a5f70}' +
+    '.v2dl-btn.primary{background:#3f6fff;border-color:#3f6fff;color:#fff;font-weight:700}' +
+    '.v2dl-btn.primary:hover{background:#5580ff}' +
+    '.v2dl-spacer{flex:1}' +
+    '.v2dl-hist{display:flex;flex-direction:column;gap:6px}' +
+    '.v2dl-hi{display:flex;align-items:center;gap:10px;padding:8px 9px;background:#11131a;border:1px solid #252833;border-radius:9px}' +
+    '.v2dl-hi img{width:34px;height:46px;object-fit:cover;border-radius:5px;background:#20232c;flex:0 0 34px}' +
+    '.v2dl-hi .t{min-width:0;flex:1}' +
+    '.v2dl-hi .code{font-size:12px;font-weight:700;color:#e8e8ee}' +
+    '.v2dl-hi .sub{font-size:11px;color:#8b8e9c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}' +
+    '.v2dl-badge{font-size:10px;padding:2px 6px;border-radius:999px;white-space:nowrap}' +
+    '.v2dl-badge.ok{background:#143524;color:#6fe0a1}' +
+    '.v2dl-badge.fail{background:#3a1c20;color:#ff8b93}' +
+    '.v2dl-empty{font-size:12px;color:#8b8e9c;padding:16px 0;text-align:center}' +
+    '.v2sub-ta{width:100%;min-height:180px;background:#111319;border:1px solid #343742;border-radius:10px;color:#e8e8ee;padding:10px;font:inherit;font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box;outline:none}' +
+    '.v2sub-ta:focus{border-color:#4b7dff}' +
+    '.v2sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#8b8e9c;margin-top:6px}' +
+    '.v2sub-msg{color:#ff8a8a;text-align:right}' +
+    '.v2sub-msg.ok{color:#8fe0b0}' +
+    '.v2pick-list{display:flex;flex-direction:column;gap:7px;max-height:50vh;overflow:auto}' +
+    '.v2pick-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:10px 12px;border-radius:9px;border:1px solid #343742;background:#111319;color:#e8e8ee;font:inherit;font-size:12px;text-align:left;cursor:pointer}' +
+    '.v2pick-item:hover{border-color:#ff5c7a;background:#1d1720}' +
+    '.v2pick-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.v2pick-size{color:#8b8e9c;white-space:nowrap}' +
+    'html[data-theme="light"] .v2dl-box{background:#fff;border-color:#e2e5ec;color:#222}' +
+    'html[data-theme="light"] .v2dl-h h2{color:#1a1a1e}' +
+    'html[data-theme="light"] .v2dl-x{background:#f2f3f7;border-color:#d8dbe3;color:#555}' +
+    'html[data-theme="light"] .v2dl-status{background:#f5f6f9;border-color:#e1e3e9;color:#444}' +
+    'html[data-theme="light"] .v2dl-f input,html[data-theme="light"] .v2dl-f select{background:#fff;border-color:#d8dbe3;color:#222}' +
+    'html[data-theme="light"] .v2dl-btn{background:#eef0f4;border-color:#d9dce3;color:#222}' +
+    'html[data-theme="light"] .v2dl-hi{background:#f7f8fa;border-color:#e5e7ed}' +
+    'html[data-theme="light"] .v2dl-checks label{color:#444}' +
+    'html[data-theme="light"] .v2dl-hi .code{color:#1a1a1e}' +
+    'html[data-theme="light"] .v2dl-note{color:#666}' +
+    'html[data-theme="light"] .v2dl-note code{color:#444}' +
+    'html[data-theme="light"] .v2sub-ta{background:#fff;border-color:#d8dbe3;color:#222}' +
+    'html[data-theme="light"] .v2pick-item{background:#fff;border-color:#d9dce3;color:#222}';
+  document.head.appendChild(s);
+
+  function val(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
+  function chk(id) { var e = document.getElementById(id); return !!(e && e.checked); }
+  function bindClose() {
+    if (window.__v2dlKey) window.removeEventListener('keydown', window.__v2dlKey);
+    var fn = function (e) { if (e.key === 'Escape') window.v2dlClose(); };
+    window.__v2dlKey = fn;
+    window.addEventListener('keydown', fn);
+  }
+  window.v2dlClose = function () {
+    ['v2dlWrap', 'v2dlHistWrap', 'v2pickWrap'].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove(); });
+    if (window.__v2dlKey) { window.removeEventListener('keydown', window.__v2dlKey); window.__v2dlKey = null; }
+  };
+  window.v2openDl = function (ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (document.getElementById('v2dlWrap')) { window.v2dlClose(); return; }
+    window.v2dlClose();
+    var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
+    var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
+    var d = readDownload();
+    var st = scriptState();
+    var opts = METHODS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === d.method ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
+    var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载设置</h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
+      '<div class="v2dl-status">油猴脚本：<b class="' + (st[1] ? '' : 'off') + '">' + st[0] + '</b><span class="v2dl-spacer"></span>' +
+      '<a class="v2dl-link" href="/ltx-115.user.js" download="ltx-115.user.js">下载脚本</a>' +
+      '<button class="v2dl-link" type="button" onclick="v2dlCopyScript()">复制脚本代码</button>' +
+      '<button class="v2dl-link" type="button" onclick="v2openDlHistory(event)">下载记录 →</button></div>' +
+      '<p class="v2dl-note">受浏览器跨域限制，需由油猴脚本本地转发，链接不经过第三方。登录 115.com 后刷新本页，上方显示「已启用油猴脚本」即配置成功；首次发送若弹出跨域授权，请选「总是允许」。</p>' +
+      '<label class="v2dl-f">下载方式<select id="v2dlMethod" onchange="v2dlMethodChange()">' + opts + '</select></label>' +
+      '<div class="v2dl-group" data-m="mark"><p class="v2dl-note">仅在本地标记为已下载，不发起下载任务；双击「已添加」可取消标记。</p></div>' +
+      '<div class="v2dl-group" data-m="115"><label class="v2dl-f">保存目录 ID（选填）<input id="v2dlDir115" placeholder="打开 115 文件夹，填地址栏 cid= 后的数字" value="' + es(d.dir115) + '"><span class="v2dl-hint">通过当前浏览器已登录的 115 账号离线下载（支持 ed2k / 磁力）</span></label></div>' +
+      '<div class="v2dl-group" data-m="aria2">' +
+        '<label class="v2dl-f">RPC 地址<input id="v2dlAriaRpc" value="' + es(d.aria2.rpc) + '"></label>' +
+        '<div class="v2dl-row2"><label class="v2dl-f">RPC 密钥（选填）<input id="v2dlAriaSecret" value="' + es(d.aria2.secret) + '"></label><label class="v2dl-f">保存目录（选填）<input id="v2dlAriaDir" placeholder="例如 D:\\Downloads" value="' + es(d.aria2.dir) + '"></label></div>' +
+        '<p class="v2dl-note">通过 aria2 下载 bt 任务，需开启 RPC（--enable-rpc）。</p></div>' +
+      '<div class="v2dl-group" data-m="qbit">' +
+        '<label class="v2dl-f">Web UI 地址<input id="v2dlQbitUrl" value="' + es(d.qbit.url) + '"></label>' +
+        '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlQbitUser" value="' + es(d.qbit.username) + '"></label><label class="v2dl-f">密码<input id="v2dlQbitPass" type="password" value="' + es(d.qbit.password) + '"></label></div>' +
+        '<div class="v2dl-row2"><label class="v2dl-f">保存目录（选填）<input id="v2dlQbitDir" placeholder="留空使用默认目录" value="' + es(d.qbit.dir) + '"></label><label class="v2dl-f">分类（选填）<input id="v2dlQbitCat" placeholder="可选" value="' + es(d.qbit.category) + '"></label></div>' +
+        '<p class="v2dl-note">通过 qBittorrent 下载 bt 任务，需在设置里打开 Web UI。</p></div>' +
+      '<div class="v2dl-group" data-m="cd2">' +
+        '<label class="v2dl-f">服务地址<input id="v2dlCd2Url" value="' + es(d.cd2.url) + '"></label>' +
+        '<label class="v2dl-f">保存目录<input id="v2dlCd2Dir" placeholder="云盘完整路径，如 /115/云下载（目录不存在将自动创建）" value="' + es(d.cd2.dir) + '"><span class="v2dl-hint">云盘完整路径，如 /115/云下载（目录不存在将自动创建）</span></label>' +
+        '<label class="v2dl-f">API 令牌（推荐，选填）<input id="v2dlCd2Token" type="password" value="' + es(d.cd2.token) + '"><span class="v2dl-hint">需含离线下载权限（自动建目录/下字幕还需目录与文件写入权限）；留空则用账号密码。</span></label>' +
+        '<div class="v2dl-row2"><label class="v2dl-f">用户名（未填令牌时）<input id="v2dlCd2User" value="' + es(d.cd2.username) + '"></label><label class="v2dl-f">密码（未填令牌时）<input id="v2dlCd2Pass" type="password" value="' + es(d.cd2.password) + '"></label></div>' +
+        '<p class="v2dl-note">通过 CloudDrive2 离线下载到已挂载云盘（需要最新版油猴脚本）。</p></div>' +
+      '<div class="v2dl-checks">' +
+        '<label><input type="checkbox" id="v2dlAskResource"' + (d.askResourceOnDownload ? ' checked' : '') + '> 多资源下载前弹出选择 <small>影片有多个资源时，点击「添加到下载」先弹窗选择版本</small></label>' +
+        '<label><input type="checkbox" id="v2dlDlSub"' + (d.downloadSubtitle ? ' checked' : '') + '> 同时下载字幕到同级目录 <small>支持 115 / aria2 / CloudDrive2</small></label>' +
+      '</div>' +
+      '<div class="v2dl-testrow"><button class="v2dl-btn" type="button" onclick="v2dlTest()">测试连接</button><span id="v2dlTestMsg" class="v2dl-testmsg"></span></div>' +
+      '<p class="v2dl-note">配置仅保存在本地浏览器。下载由个人 115 或自建客户端执行，本站不存储、不传输任何文件；请遵守当地法规，风险自负。</p>' +
+      '<div class="v2dl-actions"><button class="v2dl-btn" type="button" onclick="v2dlClose()">取消</button><button class="v2dl-btn primary" type="button" onclick="v2dlSave()">保存设置</button></div></div>';
+    var wrap = document.createElement('div');
+    wrap.id = 'v2dlWrap'; wrap.className = 'v2dl-overlay';
+    wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载设置');
+    wrap.innerHTML = h;
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
+    document.body.appendChild(wrap);
+    window.v2dlMethodChange();
+    bindClose();
+  };
+  window.v2dlMethodChange = function () {
+    var el = document.getElementById('v2dlMethod'); if (!el) return;
+    document.querySelectorAll('.v2dl-group').forEach(function (g) { g.classList.toggle('on', g.dataset.m === el.value); });
+    var tm = document.getElementById('v2dlTestMsg'); if (tm) { tm.textContent = ''; tm.className = 'v2dl-testmsg'; }
+  };
+  function formSettings() {
+    var d = readDownload();
+    var method = val('v2dlMethod') || '115';
+    if (document.getElementById('v2dlDir115')) d.dir115 = val('v2dlDir115');
+    if (document.getElementById('v2dlAriaRpc')) d.aria2 = { rpc: val('v2dlAriaRpc'), secret: val('v2dlAriaSecret'), dir: val('v2dlAriaDir') };
+    if (document.getElementById('v2dlQbitUrl')) d.qbit = { url: val('v2dlQbitUrl'), username: val('v2dlQbitUser'), password: val('v2dlQbitPass'), dir: val('v2dlQbitDir'), category: val('v2dlQbitCat') };
+    if (document.getElementById('v2dlCd2Url')) d.cd2 = { url: val('v2dlCd2Url'), dir: val('v2dlCd2Dir'), token: val('v2dlCd2Token'), username: val('v2dlCd2User'), password: val('v2dlCd2Pass') };
+    if (document.getElementById('v2dlAskResource')) d.askResourceOnDownload = chk('v2dlAskResource');
+    if (document.getElementById('v2dlDlSub')) d.downloadSubtitle = chk('v2dlDlSub');
+    d.method = method; d.chosen = true;
+    return d;
+  }
+  window.v2dlSave = function () {
+    try {
+      var d = formSettings();
+      localStorage.setItem(DOWNLOAD_KEY, JSON.stringify(d));
+      if (window.toast) toast('下载设置已保存');
       window.v2dlClose();
-      window.v2openDlHistory();
-    };
-  })();
+    } catch (e) { if (window.toast) toast('保存失败：' + (e && e.message)); }
+  };
+  window.v2dlTest = function () {
+    var msg = document.getElementById('v2dlTestMsg'); if (!msg) return;
+    function show(t, ok) { msg.textContent = t; msg.className = 'v2dl-testmsg ' + (ok ? 'ok' : 'err'); }
+    var d = formSettings();
+    if (d.method === 'mark') { show('仅标记为已下载，无需测试连接', true); return; }
+    var v = userscriptVersion();
+    if (v === 0) { show('未检测到油猴脚本，请先安装并刷新页面', false); return; }
+    if (v < 5) { show('测试连接需要最新版油猴脚本（当前 v' + v + '）', false); return; }
+    show('连接中…', true);
+    window.v2sendUserRequest('ltx115:test', { target: targetFor(d.method, d) }, 15000).then(function (res) {
+      if (res && res.ok) show('已连接：' + (res.msg || '成功'), true);
+      else show('连接失败：' + ((res && res.msg) || '未知错误'), false);
+    });
+  };
+  window.v2dlCopyScript = function () {
+    fetch('/ltx-115.user.js', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).then(function (t) {
+      copyText(t).then(function () { if (window.toast) toast('已复制油猴脚本代码（' + t.length + ' 字符）'); });
+    }).catch(function (e) { if (window.toast) toast('复制失败：' + (e && e.message)); });
+  };
+  window.v2openDlHistory = function (ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (document.getElementById('v2dlHistWrap')) { window.v2dlClose(); return; }
+    window.v2dlClose();
+    var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
+    var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
+    var arr = [];
+    try { arr = JSON.parse(localStorage.getItem('ltx.dlHistory') || '[]') || []; } catch (e) {}
+    if (!Array.isArray(arr)) arr = [];
+    var viaName = { '115': '115', aria2: 'aria2', qbit: 'qBittorrent', bitcomet: 'BitComet', thunder: '迅雷', mark: '标记', cd2: 'CloudDrive2', copy: '复制链接' };
+    var rows = '';
+    arr.slice(0, 200).forEach(function (x) {
+      var date = ''; try { date = new Date(x.at).toLocaleString('zh-CN', { hour12: false }); } catch (e) {}
+      rows += '<div class="v2dl-hi">' + (x.cover ? '<img loading="lazy" src="' + es(x.cover) + '" alt="">' : '') +
+        '<div class="t"><div class="code">' + es(x.code || x.title || '') + '</div><div class="sub">' + es(x.title || '') + '</div></div>' +
+        '<div class="sub" style="text-align:right;white-space:nowrap">' + es(viaName[x.via] || x.via || '') + '<br>' + es(date) + '</div>' +
+        '<span class="v2dl-badge ' + (x.ok ? 'ok' : 'fail') + '">' + (x.ok ? '成功' : '失败') + '</span></div>';
+    });
+    if (!rows) rows = '<div class="v2dl-empty">还没有下载记录。在卡片上点「添加到下载」后会出现在这里。</div>';
+    var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载记录 <span style="font-size:11px;color:#8b8e9c;font-weight:400">共 ' + arr.length + ' 条</span></h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
+      '<p class="v2dl-note">记录保存在本机 <code>ltx.dlHistory</code>，最多保留 500 条；成功与失败都会记录。</p>' +
+      '<div class="v2dl-hist">' + rows + '</div>' +
+      '<div class="v2dl-actions"><button class="v2dl-link" type="button" onclick="v2dlClose();v2openDl(event)">← 下载设置</button><span class="v2dl-spacer"></span>' +
+      (arr.length ? '<button class="v2dl-btn" type="button" onclick="v2dlClearHist()">清空记录</button>' : '') +
+      '<button class="v2dl-btn primary" type="button" onclick="v2dlClose()">关闭</button></div></div>';
+    var wrap = document.createElement('div');
+    wrap.id = 'v2dlHistWrap'; wrap.className = 'v2dl-overlay';
+    wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载记录');
+    wrap.innerHTML = h;
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
+    bindClose();
+    document.body.appendChild(wrap);
+  };
+  window.v2dlClearHist = function () {
+    if (!confirm('确定清空本机下载记录？')) return;
+    localStorage.removeItem('ltx.dlHistory');
+    window.v2dlClose();
+    window.v2openDlHistory();
+  };
+  window.v2sizeStr = function (b) {
+    b = Number(b) || 0; if (b <= 0) return '';
+    if (b >= 1073741824) return (b / 1073741824).toFixed(1) + 'G';
+    if (b >= 1048576) return (b / 1048576).toFixed(0) + 'M';
+    return (b / 1024).toFixed(0) + 'K';
+  };
+})();
+
+/* v2 multi-select mode — restored from original site: checkbox on card, Shift range, bulk bar */
+(function () {
+  var S = window.__v2selState = { on: false, codes: new Set(), anchor: null };
+  var css = [
+    '.v2selbox{display:none;position:absolute;left:8px;top:8px;z-index:7;width:26px;height:26px;border-radius:8px;border:2px solid rgba(255,255,255,.72);background:rgba(0,0,0,.58);cursor:pointer;padding:0;align-items:center;justify-content:center}',
+    'html[data-v2select="1"] .v2selbox{display:inline-flex}',
+    '.v2selbox:after{content:"";width:11px;height:6px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-2px);opacity:0}',
+    '.v2card.sel .v2selbox{background:#ff5c7a;border-color:#ff5c7a}',
+    '.v2card.sel .v2selbox:after{opacity:1}',
+    '.v2card.sel{outline:2px solid #ff5c7a;outline-offset:-2px;border-radius:10px}',
+    'html[data-v2select="1"] .v2cover{cursor:pointer}',
+    '.v2sel-bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9500;display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;max-width:min(1120px,calc(100vw - 24px));padding:10px 14px;border-radius:16px;border:1px solid #343746;background:rgba(20,22,29,.97);box-shadow:0 18px 50px rgba(0,0,0,.55);backdrop-filter:blur(10px);box-sizing:border-box}',
+    'html[data-v2select="1"] .v2sel-bar{display:flex}',
+    '.v2sel-count{font-size:13px;color:#e6e7ec;white-space:nowrap}',
+    '.v2sel-count b{color:#ff8095}',
+    '.v2sbtn{height:34px;padding:0 12px;border-radius:9px;border:1px solid #363948;background:#1c1f29;color:#e4e5eb;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}',
+    '.v2sbtn:hover{border-color:#4b4f62;color:#fff}',
+    '.v2sbtn.primary{background:#ff5c7a;border-color:#ff5c7a;color:#fff}',
+    '.v2sbtn:disabled{opacity:.42;cursor:default}',
+    '.v2sbtn.done{margin-left:6px}',
+    '@media(max-width:760px){.v2sel-bar{bottom:10px;padding:8px;gap:6px;border-radius:12px}.v2sbtn{height:32px;padding:0 9px;font-size:11px}}',
+    'html[data-theme="light"] .v2sel-bar{background:rgba(255,255,255,.98);border-color:#dfe2e9;box-shadow:0 18px 40px rgba(0,0,0,.18)}',
+    'html[data-theme="light"] .v2sel-count{color:#222}',
+    'html[data-theme="light"] .v2sbtn{background:#f2f3f7;border-color:#d9dce3;color:#222}'
+  ].join('');
+  var st = document.createElement('style'); st.id = 'v2selCss'; st.textContent = css; document.head.appendChild(st);
+
+  function ensureBar() {
+    if (document.getElementById('v2selBar')) return;
+    var bar = document.createElement('div');
+    bar.id = 'v2selBar'; bar.className = 'v2sel-bar';
+    bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', '多选');
+    bar.innerHTML = '<span class="v2sel-count">已选 <b id="v2selCount">0</b> 部</span>' +
+      '<button class="v2sbtn" type="button" data-act="pageAll" onclick="v2selPage(true)">全选本页</button>' +
+      '<button class="v2sbtn" type="button" data-act="pageNone" onclick="v2selPage(false)">取消本页</button>' +
+      '<button class="v2sbtn" type="button" data-act="clear" onclick="v2selClear()">清空</button>' +
+      '<button class="v2sbtn primary" type="button" data-act="download" onclick="v2selDownload()">下载</button>' +
+      '<button class="v2sbtn" type="button" data-act="copy" onclick="v2selCopy()">复制链接</button>' +
+      '<button class="v2sbtn" type="button" data-act="mark" onclick="v2selMark()">设为已下载</button>' +
+      '<button class="v2sbtn" type="button" data-act="want" id="v2selWantBtn" onclick="v2selWantToggle()">加入收藏</button>' +
+      '<button class="v2sbtn done" type="button" data-act="exit" onclick="v2selExit()">退出多选</button>';
+    document.body.appendChild(bar);
+  }
+  function selectedItems() {
+    var codes = S.codes; var out = [];
+    (window.__v2items || []).forEach(function (it) { if (codes.has(it.code)) out.push(it); });
+    return out;
+  }
+  window.v2selSelectedItems = selectedItems;
+  function favSet() {
+    try { return new Set(JSON.parse(localStorage.getItem('v2.favs') || '[]')); } catch (e) { return new Set(); }
+  }
+  function sync() {
+    var on = S.on;
+    document.documentElement.setAttribute('data-v2select', on ? '1' : '0');
+    document.querySelectorAll('.v2card').forEach(function (c) {
+      var code = c.dataset.code; var yes = S.codes.has(code);
+      c.classList.toggle('sel', yes && on);
+      var b = c.querySelector('.v2selbox');
+      if (b) b.setAttribute('aria-label', (yes ? '取消选择 ' : '选择 ') + code);
+    });
+    var btn = document.querySelector('.v2qq[data-q="multi"]');
+    if (btn) { btn.textContent = on ? '退出多选' : '多选'; btn.classList.toggle('on', on); btn.title = '多选作品进行批量操作（按住 Shift 可连选）'; }
+    var bar = document.getElementById('v2selBar'); if (!bar) return;
+    var n = S.codes.size;
+    var cnt = document.getElementById('v2selCount'); if (cnt) cnt.textContent = String(n);
+    var items = selectedItems();
+    var withLinks = items.filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    var favs = favSet();
+    var allFav = n > 0 && items.every(function (it) { return favs.has(it.code); });
+    var want = document.getElementById('v2selWantBtn');
+    if (want) { want.textContent = allFav ? '移出收藏' : '加入收藏'; want.disabled = n === 0; }
+    Array.prototype.forEach.call(bar.querySelectorAll('button[data-act]'), function (b) {
+      var a = b.dataset.act;
+      if (a === 'download' || a === 'copy') b.disabled = withLinks.length === 0;
+      else if (a === 'mark') b.disabled = n === 0;
+      else if (a === 'clear') b.disabled = n === 0;
+      else if (a === 'pageAll' || a === 'pageNone') b.disabled = !document.querySelector('.v2card');
+    });
+  }
+  window.v2selSync = sync;
+  window.v2selMode = function (btn) {
+    S.on = !S.on;
+    if (!S.on) { S.codes.clear(); S.anchor = null; }
+    ensureBar(); sync();
+  };
+  window.v2selExit = function () {
+    S.on = false; S.codes.clear(); S.anchor = null; sync();
+  };
+  window.v2selToggle = function (ev, card) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (!S.on || !card) return;
+    var code = card.dataset.code; if (!code) return;
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.v2card'));
+    var idx = cards.indexOf(card);
+    var makeSel = !S.codes.has(code);
+    if (ev && ev.shiftKey && S.anchor != null && S.anchor !== code && idx >= 0) {
+      var ai = -1;
+      for (var j = 0; j < cards.length; j++) if (cards[j].dataset.code === S.anchor) { ai = j; break; }
+      if (ai >= 0) {
+        var lo = Math.min(ai, idx), hi = Math.max(ai, idx);
+        for (var i = lo; i <= hi; i++) {
+          if (makeSel) S.codes.add(cards[i].dataset.code); else S.codes.delete(cards[i].dataset.code);
+        }
+        S.anchor = code; sync(); return;
+      }
+    }
+    if (makeSel) S.codes.add(code); else S.codes.delete(code);
+    S.anchor = code;
+    sync();
+  };
+  window.v2selPage = function (all) {
+    document.querySelectorAll('.v2card').forEach(function (c) {
+      if (all) S.codes.add(c.dataset.code); else S.codes.delete(c.dataset.code);
+    });
+    S.anchor = null; sync();
+  };
+  window.v2selClear = function () { S.codes.clear(); S.anchor = null; sync(); };
+  window.v2selCopy = function () {
+    var items = selectedItems().filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    if (!items.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
+    var urls = items.map(function (it) {
+      if ((it.link || '').trim()) return it.link.trim();
+      var arr = it.links || [];
+      for (var i = 0; i < arr.length; i++) {
+        var v = arr[i];
+        if (typeof v === 'string' && v.trim()) return v.trim();
+        if (v && typeof v === 'object' && (v.url || v.link)) return String(v.url || v.link).trim();
+      }
+      return '';
+    }).filter(Boolean);
+    if (!urls.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
+    window.v2copyText(urls.join('\n')).then(function () { if (window.toast) toast('已复制 ' + urls.length + ' 个链接'); });
+  };
+  window.v2selDownload = function () {
+    var items = selectedItems().filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    if (!items.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
+    window.v2batchAdd(items);
+  };
+  window.v2selMark = function () {
+    var items = selectedItems();
+    if (!items.length) return;
+    var n = window.v2markItems(items);
+    if (window.toast) toast('已标记 ' + n + ' 部为已下载');
+    sync();
+  };
+  window.v2selWantToggle = function () {
+    var items = selectedItems();
+    if (!items.length) return;
+    var favs = new Set();
+    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
+    var allFav = items.every(function (it) { return favs.has(it.code); });
+    if (allFav) { items.forEach(function (it) { favs.delete(it.code); }); if (window.toast) toast('已将 ' + items.length + ' 部移出收藏'); }
+    else { items.forEach(function (it) { favs.add(it.code); }); if (window.toast) toast('已将 ' + items.length + ' 部加入收藏'); }
+    localStorage.setItem('v2.favs', JSON.stringify(Array.from(favs)));
+    if (window.v2syncFav) window.v2syncFav();
+    if (window.__v2apply) window.__v2apply();
+    sync();
+  };
+  document.addEventListener('click', function (e) {
+    if (document.documentElement.getAttribute('data-v2select') !== '1') return;
+    var a = e.target && e.target.closest ? e.target.closest('.v2cover') : null;
+    if (!a) return;
+    var card = a.closest('.v2card'); if (!card) return;
+    e.preventDefault(); e.stopPropagation();
+    window.v2selToggle(e, card);
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !S.on) return;
+    if (document.querySelector('.v2dl-overlay, .v2chg-overlay, #v2dtWrap, #v2prefsFrame')) return;
+    window.v2selExit();
+  });
+})();
+
   (function () {
     function esc(v) {
       return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -992,7 +1448,7 @@
       var acts = '';
       if (it.link) {
         acts += '<button class="v2dl-btn primary" type="button" onclick="v2detailCardAction(\'copy\')">复制 ' + esc(it.linkType || '链接') + '</button>' +
-          '<button class="v2dl-btn" type="button" onclick="v2detailCardAction(\'add\')">＋ 添加下载</button>';
+          '<button class="v2dl-btn" type="button" onclick="v2detailCardAction(\'add\')">＋ 添加到下载</button>';
       }
       var h = '<div class="v2dl-box v2dt-box"><div class="v2dl-h"><h2>作品详情 <span class="v2dt-code">' + esc(it.code || '') + '</span></h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2detailClose()">×</button></div>' +
         '<div class="v2dt-grid"><div class="v2dt-img">' + (img ? '<img loading="lazy" src="' + esc(img) + '" alt="">' : '') + '</div>' +
