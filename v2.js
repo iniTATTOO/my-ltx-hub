@@ -847,10 +847,10 @@
       if (!it) { if (window.toast) toast('没有找到该作品'); return; }
       window.__v2detailCode = code;
       var gmap = (window.__v2man && window.__v2man.genres) || {};
-      var gs = (it.genres || []).map(function (g) { var a = gmap[g]; return Array.isArray(a) ? a[0] : (typeof a === 'string' ? a : g); }).filter(Boolean);
+      var gs = (it.genres || []).map(function (g) { var a = gmap[g]; return Array.isArray(a) ? a[0] : (typeof a === 'string' ? a : g); }).filter(function (g) { return g && !/^c\d+=/.test(g); });
       var tags = gs.map(function (g) { return '<span class="v2dt-tag">' + esc(g) + '</span>'; }).join('');
       var actors = (it.actors || []).join('、');
-      var img = it.shot || it.cover || '';
+      var img = it.cover || it.shot || '';
       var sz = sizeStr(it.size);
       var rows = '';
       if (it.maker) rows += '<div><span class="k">片商</span>' + esc(it.maker) + '</div>';
