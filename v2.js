@@ -68,7 +68,7 @@
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
-      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。完整功能（下载设置、下载记录、想看、字幕、筛选、详情）请回 <a href="/">旧版首页</a>。';
+      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」；想看、字幕、筛选、详情仍在 <a href="/?status=ok">旧版首页</a>。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
       if (window.v2applyPrefs) { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
@@ -146,6 +146,7 @@
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
       '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
+      '<button class="v2tn" type="button" title="下载设置与油猴脚本" onclick="v2openDl(event)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>下载</span></button>' +
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
       '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
       '<span class="v2tn v2tn-static" title="语言">' + globe + '<span>简体中文</span><b>▾</b></span>' +
@@ -579,5 +580,211 @@
       if (window.v2authUser) window.v2acctRenderUser('', '');
     };
     setTimeout(function () { if (window.v2authMe) window.v2authMe(); }, 1000);
+  })();
+  (function () {
+    var DL = {
+      aria2: { rpc: 'http://localhost:6800/jsonrpc', secret: '', dir: '' },
+      qbit: { url: 'http://localhost:8080', username: 'admin', password: '', dir: '', category: '' },
+      bitcomet: { url: 'http://127.0.0.1:8080', username: 'admin', password: '', dir: '' }
+    };
+    var METHODS = [['115', '115 云端下载'], ['aria2', 'aria2'], ['qbit', 'qBittorrent'], ['bitcomet', 'BitComet'], ['thunder', '迅雷']];
+    var s = document.createElement('style');
+    s.id = 'v2dlCss';
+    s.textContent =
+      '.v2dl-overlay{position:fixed;inset:0;z-index:9800;background:rgba(4,5,9,.74);display:flex;align-items:center;justify-content:center;padding:20px}' +
+      '.v2dl-box{width:min(520px,100%);max-height:92vh;overflow:auto;background:#181a21;border:1px solid #2b2e39;border-radius:18px;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.6);color:#e8e8ee;box-sizing:border-box}' +
+      '.v2dl-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}' +
+      '.v2dl-h h2{font-size:16px;margin:0;font-weight:700;color:#f2f2f5}' +
+      '.v2dl-x{border:1px solid #30333d;background:#1d2028;color:#c1c3cc;border-radius:50%;width:30px;height:30px;font-size:18px;line-height:1;cursor:pointer}' +
+      '.v2dl-note{font-size:12px;line-height:1.65;color:#979aa8;margin:6px 0 10px}' +
+      '.v2dl-note code{color:#c1c6d4;font-family:ui-monospace,Consolas,monospace;font-size:11px}' +
+      '.v2dl-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#cdd0da;background:#11131a;border:1px solid #2a2d37;border-radius:10px;padding:9px 11px;margin-bottom:10px}' +
+      '.v2dl-status b{font-weight:600;color:#8fe0b0}' +
+      '.v2dl-status b.off{color:#ff8a8a}' +
+      '.v2dl-link{color:#7ea4ff;border:0;background:none;padding:0;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}' +
+      '.v2dl-link:hover{text-decoration:underline}' +
+      '.v2dl-f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b6b9c3;margin-top:10px}' +
+      '.v2dl-f input,.v2dl-f select{height:38px;border-radius:9px;border:1px solid #343742;background:#111319;color:#e8e8ed;padding:0 10px;font-family:inherit;font-size:13px;outline:none;box-sizing:border-box;width:100%}' +
+      '.v2dl-f input:focus,.v2dl-f select:focus{border-color:#4b7dff}' +
+      '.v2dl-row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}' +
+      '@media(max-width:560px){.v2dl-row2{grid-template-columns:1fr}}' +
+      '.v2dl-group{display:none}.v2dl-group.on{display:block}' +
+      '.v2dl-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}' +
+      '.v2dl-btn{height:38px;border-radius:9px;border:1px solid #383c49;background:#242731;color:#e7e8ed;padding:0 16px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}' +
+      '.v2dl-btn:hover{border-color:#5a5f70}' +
+      '.v2dl-btn.primary{background:#3f6fff;border-color:#3f6fff;color:#fff;font-weight:700}' +
+      '.v2dl-btn.primary:hover{background:#5580ff}' +
+      '.v2dl-spacer{flex:1}' +
+      '.v2dl-hist{display:flex;flex-direction:column;gap:6px}' +
+      '.v2dl-hi{display:flex;align-items:center;gap:10px;padding:8px 9px;background:#11131a;border:1px solid #252833;border-radius:9px}' +
+      '.v2dl-hi img{width:34px;height:46px;object-fit:cover;border-radius:5px;background:#20232c;flex:0 0 34px}' +
+      '.v2dl-hi .t{min-width:0;flex:1}' +
+      '.v2dl-hi .code{font-size:12px;font-weight:700;color:#e8e8ee}' +
+      '.v2dl-hi .sub{font-size:11px;color:#8b8e9c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}' +
+      '.v2dl-badge{font-size:10px;padding:2px 6px;border-radius:999px;white-space:nowrap}' +
+      '.v2dl-badge.ok{background:#143524;color:#6fe0a1}' +
+      '.v2dl-badge.fail{background:#3a1c20;color:#ff8b93}' +
+      '.v2dl-empty{font-size:12px;color:#8b8e9c;padding:16px 0;text-align:center}' +
+      'html[data-theme="light"] .v2dl-box{background:#fff;border-color:#e2e5ec;color:#222}' +
+      'html[data-theme="light"] .v2dl-h h2{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2dl-x{background:#f2f3f7;border-color:#d8dbe3;color:#555}' +
+      'html[data-theme="light"] .v2dl-status{background:#f5f6f9;border-color:#e1e3e9;color:#444}' +
+      'html[data-theme="light"] .v2dl-f input,html[data-theme="light"] .v2dl-f select{background:#fff;border-color:#d8dbe3;color:#222}' +
+      'html[data-theme="light"] .v2dl-btn{background:#eef0f4;border-color:#d9dce3;color:#222}' +
+      'html[data-theme="light"] .v2dl-hi{background:#f7f8fa;border-color:#e5e7ed}' +
+      'html[data-theme="light"] .v2dl-hi .code{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2dl-note{color:#666}' +
+      'html[data-theme="light"] .v2dl-note code{color:#444}';
+    document.head.appendChild(s);
+    function es(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+    function loadDl() {
+      var o = {};
+      try { o = JSON.parse(localStorage.getItem('ltx.download') || '{}') || {}; } catch (e) {}
+      var m = String(o.method || '115');
+      if (!METHODS.some(function (x) { return x[0] === m; })) m = '115';
+      return {
+        method: m,
+        dir115: o.dir115 || '',
+        aria2: Object.assign({}, DL.aria2, o.aria2 || {}),
+        qbit: Object.assign({}, DL.qbit, o.qbit || {}),
+        bitcomet: Object.assign({}, DL.bitcomet, o.bitcomet || {})
+      };
+    }
+    function val(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
+    function scriptState() {
+      var v = parseInt(document.documentElement.dataset.ltx115 || '0', 10) || 0;
+      if (v >= 4) return ['已安装 v' + v + '（最新）', true];
+      if (v > 0) return ['已安装 v' + v + '，建议更新到最新', false];
+      return ['未检测到油猴脚本', false];
+    }
+    function bindClose() {
+      if (window.__v2dlKey) window.removeEventListener('keydown', window.__v2dlKey);
+      var fn = function (e) { if (e.key === 'Escape') window.v2dlClose(); };
+      window.__v2dlKey = fn;
+      window.addEventListener('keydown', fn);
+    }
+    window.v2dlClose = function () {
+      ['v2dlWrap', 'v2dlHistWrap'].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove(); });
+      if (window.__v2dlKey) { window.removeEventListener('keydown', window.__v2dlKey); window.__v2dlKey = null; }
+    };
+    window.v2openDl = function (ev) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      if (document.getElementById('v2dlWrap')) { window.v2dlClose(); return; }
+      window.v2dlClose();
+      var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
+      var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
+      var d = loadDl();
+      var st = scriptState();
+      var opts = METHODS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === d.method ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
+      var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载设置</h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
+        '<div class="v2dl-status">油猴脚本：<b class="' + (st[1] ? '' : 'off') + '">' + st[0] + '</b><span class="v2dl-spacer"></span>' +
+        '<a class="v2dl-link" href="/ltx-115.user.js" download="ltx-115.user.js">下载原站脚本</a>' +
+        '<button class="v2dl-link" type="button" onclick="v2dlCopyScript()">复制脚本</button>' +
+        '<button class="v2dl-link" type="button" onclick="v2openDlHistory(event)">下载记录 →</button></div>' +
+        '<p class="v2dl-note">脚本使用原站那份 <b>ltx-115.user.js</b>（原样未改写）。启用后，卡片「添加下载」会通过它提交到下面的方式；设置保存在 <code>ltx.download</code>，与旧版共用。</p>' +
+        '<label class="v2dl-f">下载方式<select id="v2dlMethod" onchange="v2dlMethodChange()">' + opts + '</select></label>' +
+        '<div class="v2dl-group" data-m="115"><label class="v2dl-f">115 保存目录<input id="v2dlDir115" placeholder="留空使用 115 默认目录" value="' + es(d.dir115) + '"></label></div>' +
+        '<div class="v2dl-group" data-m="aria2">' +
+          '<label class="v2dl-f">aria2 RPC 地址<input id="v2dlAriaRpc" value="' + es(d.aria2.rpc) + '"></label>' +
+          '<div class="v2dl-row2"><label class="v2dl-f">RPC 密钥（token，可选）<input id="v2dlAriaSecret" value="' + es(d.aria2.secret) + '"></label><label class="v2dl-f">保存目录<input id="v2dlAriaDir" placeholder="例如 D:\\Downloads" value="' + es(d.aria2.dir) + '"></label></div>' +
+        '</div>' +
+        '<div class="v2dl-group" data-m="qbit">' +
+          '<label class="v2dl-f">qBittorrent 地址<input id="v2dlQbitUrl" value="' + es(d.qbit.url) + '"></label>' +
+          '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlQbitUser" value="' + es(d.qbit.username) + '"></label><label class="v2dl-f">密码<input id="v2dlQbitPass" type="password" value="' + es(d.qbit.password) + '"></label></div>' +
+          '<div class="v2dl-row2"><label class="v2dl-f">保存目录<input id="v2dlQbitDir" placeholder="留空使用默认目录" value="' + es(d.qbit.dir) + '"></label><label class="v2dl-f">分类<input id="v2dlQbitCat" placeholder="可选" value="' + es(d.qbit.category) + '"></label></div>' +
+        '</div>' +
+        '<div class="v2dl-group" data-m="bitcomet">' +
+          '<label class="v2dl-f">BitComet 地址<input id="v2dlBitUrl" value="' + es(d.bitcomet.url) + '"></label>' +
+          '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlBitUser" value="' + es(d.bitcomet.username) + '"></label><label class="v2dl-f">密码<input id="v2dlBitPass" type="password" value="' + es(d.bitcomet.password) + '"></label></div>' +
+          '<label class="v2dl-f">保存目录<input id="v2dlBitDir" placeholder="例如 D:\\Downloads" value="' + es(d.bitcomet.dir) + '"></label>' +
+        '</div>' +
+        '<div class="v2dl-group" data-m="thunder"><p class="v2dl-note">迅雷由本机 thunder:// 协议直接唤起，无需填写地址或密码。</p></div>' +
+        '<div class="v2dl-actions"><button class="v2dl-btn" type="button" onclick="v2dlClose()">取消</button><button class="v2dl-btn primary" type="button" onclick="v2dlSave()">保存设置</button></div></div>';
+      var wrap = document.createElement('div');
+      wrap.id = 'v2dlWrap'; wrap.className = 'v2dl-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载设置');
+      wrap.innerHTML = h;
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
+      window.v2dlMethodChange();
+      bindClose();
+      document.body.appendChild(wrap);
+    };
+    window.v2dlMethodChange = function () {
+      var el = document.getElementById('v2dlMethod'); if (!el) return;
+      document.querySelectorAll('.v2dl-group').forEach(function (g) { g.classList.toggle('on', g.dataset.m === el.value); });
+    };
+    window.v2dlSave = function () {
+      try {
+        var s2 = {
+          method: val('v2dlMethod'), chosen: true, dir115: val('v2dlDir115'),
+          aria2: { rpc: val('v2dlAriaRpc'), secret: val('v2dlAriaSecret'), dir: val('v2dlAriaDir') },
+          qbit: { url: val('v2dlQbitUrl'), username: val('v2dlQbitUser'), password: val('v2dlQbitPass'), dir: val('v2dlQbitDir'), category: val('v2dlQbitCat') },
+          bitcomet: { url: val('v2dlBitUrl'), username: val('v2dlBitUser'), password: val('v2dlBitPass'), dir: val('v2dlBitDir') },
+          thunder: {}
+        };
+        localStorage.setItem('ltx.download', JSON.stringify(s2));
+        if (window.toast) toast('下载设置已保存');
+        window.v2dlClose();
+      } catch (e) { if (window.toast) toast('保存失败：' + e.message); }
+    };
+    function copyFallback(t) {
+      var ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+    }
+    window.v2dlCopyScript = function () {
+      fetch('/ltx-115.user.js', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      }).then(function (t) {
+        var done = function () { if (window.toast) toast('已复制原站 ltx-115.user.js 脚本代码（' + t.length + ' 字符）'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, function () { copyFallback(t); done(); });
+        else { copyFallback(t); done(); }
+      }).catch(function (e) { if (window.toast) toast('复制失败：' + e.message); });
+    };
+    window.v2openDlHistory = function (ev) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      if (document.getElementById('v2dlHistWrap')) { window.v2dlClose(); return; }
+      window.v2dlClose();
+      var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
+      var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
+      var arr = [];
+      try { arr = JSON.parse(localStorage.getItem('ltx.dlHistory') || '[]') || []; } catch (e) {}
+      if (!Array.isArray(arr)) arr = [];
+      var viaName = { '115': '115', aria2: 'aria2', qbit: 'qBittorrent', bitcomet: 'BitComet', thunder: '迅雷', copy: '复制链接' };
+      var rows = '';
+      arr.slice(0, 200).forEach(function (x) {
+        var date = ''; try { date = new Date(x.at).toLocaleString('zh-CN', { hour12: false }); } catch (e) {}
+        rows += '<div class="v2dl-hi">' + (x.cover ? '<img loading="lazy" src="' + es(x.cover) + '" alt="">' : '') +
+          '<div class="t"><div class="code">' + es(x.code || x.title || '') + '</div><div class="sub">' + es(x.title || '') + '</div></div>' +
+          '<div class="sub" style="text-align:right;white-space:nowrap">' + es(viaName[x.via] || x.via || '') + '<br>' + es(date) + '</div>' +
+          '<span class="v2dl-badge ' + (x.ok ? 'ok' : 'fail') + '">' + (x.ok ? '成功' : '失败') + '</span></div>';
+      });
+      if (!rows) rows = '<div class="v2dl-empty">还没有下载记录。在卡片上点「添加下载」后会出现在这里。</div>';
+      var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载记录 <span style="font-size:11px;color:#8b8e9c;font-weight:400">共 ' + arr.length + ' 条</span></h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
+        '<p class="v2dl-note">记录保存在本机 <code>ltx.dlHistory</code>，最多保留 500 条；成功与失败都会记录。</p>' +
+        '<div class="v2dl-hist">' + rows + '</div>' +
+        '<div class="v2dl-actions"><button class="v2dl-link" type="button" onclick="v2dlClose();v2openDl(event)">← 下载设置</button><span class="v2dl-spacer"></span>' +
+        (arr.length ? '<button class="v2dl-btn" type="button" onclick="v2dlClearHist()">清空记录</button>' : '') +
+        '<button class="v2dl-btn primary" type="button" onclick="v2dlClose()">关闭</button></div></div>';
+      var wrap = document.createElement('div');
+      wrap.id = 'v2dlHistWrap'; wrap.className = 'v2dl-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载记录');
+      wrap.innerHTML = h;
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
+      bindClose();
+      document.body.appendChild(wrap);
+    };
+    window.v2dlClearHist = function () {
+      if (!confirm('确定清空本机下载记录？')) return;
+      localStorage.removeItem('ltx.dlHistory');
+      window.v2dlClose();
+      window.v2openDlHistory();
+    };
   })();
 })();
