@@ -697,7 +697,7 @@
     var score = num(it.score), votes = num(it.votes), raw = it.rawScore;
     var added = addedMs(it);
     var favs = [], actFavs = [], actBlocks = [], dismissed = [];
-    try { favs = JSON.parse(localStorage.getItem('v2.favs') || '[]'); } catch (e) {}
+    try { favs = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); } catch (e) {}
     try { actFavs = JSON.parse(localStorage.getItem('v2.actorFavs') || '[]'); } catch (e) {}
     try { actBlocks = JSON.parse(localStorage.getItem('v2.actorBlocks') || '[]'); } catch (e) {}
     try { dismissed = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
@@ -850,11 +850,11 @@
     var favBtn = document.getElementById('v2dpFav');
     if (favBtn) favBtn.addEventListener('click', function () {
       var arr = [];
-      try { arr = JSON.parse(localStorage.getItem('v2.favs') || '[]'); } catch (e) {}
+      try { arr = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); } catch (e) {}
       if (!Array.isArray(arr)) arr = [];
       var on = arr.indexOf(code) < 0;
       if (on) arr.push(code); else arr = arr.filter(function (x) { return x !== code; });
-      try { localStorage.setItem('v2.favs', JSON.stringify(arr)); } catch (e2) {}
+      try { if (window.v2writeFavs) window.v2writeFavs(arr); else localStorage.setItem('v2.favs', JSON.stringify(arr)); } catch (e2) {}
       favBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
       var sp = favBtn.querySelector('span'); if (sp) sp.textContent = on ? '已收藏' : '加入收藏';
       if (window.v2syncFav) window.v2syncFav();
