@@ -4,6 +4,7 @@ const ALLOW = [
   'c3.jdbstatic.com', 'c4.jdbstatic.com', 'c5.jdbstatic.com',
   'cf.javfree.me', 'javfree.me', 'pics.dmm.co.jp',
   'image.mgstage.com',
+  'www.knights-visual.com', 'knights-visual.com',
   'www.javbus.com', 'javbus.com',
   'pbs.twimg.com', 'video.twimg.com', 'abs.twimg.com',
 ];
@@ -42,11 +43,12 @@ export async function onRequestGet({ request }) {
 
   const isJavbus = /(^|\.)javbus\.com$/i.test(host);
   const isMgstage = /(^|\.)mgstage\.com$/i.test(host);
-  const referer = isJavbus ? 'https://www.javbus.com/' : (isMgstage ? 'https://www.mgstage.com/' : 'https://javdb.com/');
+  const isKnights = /(^|\.)knights-visual\.com$/i.test(host);
+  const referer = isJavbus ? 'https://www.javbus.com/' : (isMgstage ? 'https://www.mgstage.com/' : (isKnights ? 'https://www.knights-visual.com/' : 'https://javdb.com/'));
   // 有尺寸参数时先走图片 CDN 压缩（体积可降到 1/10），失败再直取原图
   const tries = [];
-  // wsrv blocks mgstage.com by policy, so fetch official MGS images directly.
-  if (w && !isMgstage) {
+  // wsrv blocks mgstage.com and knights-visual.com by policy, so fetch those directly.
+  if (w && !isMgstage && !isKnights) {
     const q = new URLSearchParams({ w, output: 'webp', q: '80', url: target });
     if (h) q.set('h', h);
     if (h) q.set('fit', 'cover');
