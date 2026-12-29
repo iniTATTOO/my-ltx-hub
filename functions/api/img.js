@@ -3,6 +3,7 @@ const ALLOW = [
   'c0.jdbstatic.com', 'c1.jdbstatic.com', 'c2.jdbstatic.com',
   'c3.jdbstatic.com', 'c4.jdbstatic.com', 'c5.jdbstatic.com',
   'cf.javfree.me', 'javfree.me', 'pics.dmm.co.jp',
+  'www.javbus.com', 'javbus.com',
   'pbs.twimg.com', 'video.twimg.com', 'abs.twimg.com',
 ];
 
@@ -38,6 +39,7 @@ export async function onRequestGet({ request }) {
   const w = url.searchParams.get('w');
   const h = url.searchParams.get('h');
 
+  const referer = /(^|\.)javbus\.com$/i.test(host) ? 'https://www.javbus.com/' : 'https://javdb.com/';
   // 有尺寸参数时先走图片 CDN 压缩（体积可降到 1/10），失败再直取原图
   const tries = [];
   if (w) {
@@ -50,7 +52,7 @@ export async function onRequestGet({ request }) {
 
   for (const u of tries) {
     try {
-      const r = await grab(u);
+      const r = await grab(u, { Referer: referer });
       if (!r.ok) continue;
       const body = await r.arrayBuffer();
       const type = r.headers.get('content-type') || 'image/jpeg';
