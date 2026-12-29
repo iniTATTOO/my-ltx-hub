@@ -477,6 +477,7 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
     if(window.v2syncFav) window.v2syncFav();
     if(window.v2syncWant) window.v2syncWant();
     if(window.v2applyPrefs) window.v2applyPrefs();
+    if(window.v2autoTranslate) window.v2autoTranslate();
     let shownEl=document.getElementById('shown'); if(shownEl) shownEl.textContent=total;
     let pg=document.getElementById('v2pager');
     if(!pg){ pg=document.createElement('div'); pg.id='v2pager'; pg.className='v2pager'; let g=document.getElementById('grid'); if(g) g.parentNode.insertBefore(pg,g.nextSibling); else document.body.appendChild(pg); }
@@ -545,6 +546,6 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 })();
 </script>
 
-<script src="/v2.js?v=41" defer></script>
+<script src="/v2.js?v=42" defer></script>
 </body>
 </html>
