@@ -304,13 +304,16 @@
     '.v2tn b{font-weight:400;opacity:.75;margin-left:-2px}',
     '.v2side-filter{width:100%;height:100%;box-sizing:border-box;border:0;outline:0;background:transparent;color:inherit;font:inherit;padding:0 12px}',
     '.v2side-filter::placeholder{color:#777}',
+    '.attr-wrap{position:relative}',
+    '.v2sort-native{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;border:0;background:transparent}',
+    '.v2sort-native:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
     '@media(max-width:1180px){.v2tn span{display:none}.v2tn{padding:0 10px}.v2tn.v2tn-static span{display:none}}'
   ].join('\n');
   var st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
-  var head = document.querySelector('.ssr-head');
-  if (head) {
+  var head = document.querySelector('.header, .ssr-head');
+  if (head && !head.classList.contains('header')) {
     head.querySelectorAll('.ssr-nav-pill').forEach(function (x) { x.remove(); });
     var nav = document.createElement('div');
     nav.className = 'v2topnav';
@@ -352,6 +355,24 @@
     side.appendChild(inp);
     side.removeAttribute('aria-hidden');
   }
+  window.v2toggleSide = function () {
+    var collapsed = document.documentElement.classList.toggle('side-collapsed');
+    document.querySelectorAll('.header .side-toggle, .header .menu-btn').forEach(function (b) {
+      b.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      if (b.classList.contains('side-toggle')) {
+        b.setAttribute('aria-label', collapsed ? '展开女优栏' : '收起女优栏');
+        b.setAttribute('title', collapsed ? '展开女优栏' : '收起女优栏');
+      }
+    });
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target || {};
+    var tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable) return;
+    var q = document.getElementById('v2q');
+    if (q) { e.preventDefault(); q.focus(); if (q.select) q.select(); }
+  });
 })();
 
 /* v2 prefs overlay: opens the captured original settings panel in a same-origin iframe */
@@ -404,7 +425,7 @@
           else if (t.indexOf('提交资源') === 0) { handled = true; close(); if (window.v2openSubmit) window.v2openSubmit(); }
           else if (t.indexOf('个人中心') === 0) { handled = true; close(); if (window.v2openAccount) window.v2openAccount(); }
     else if (t.indexOf('片单') === 0) { handled = true; close(); location.href = '/playlist'; }
-          else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.v2tn[data-view="want"]'); if (wb) wb.click(); }
+          else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.header .expect-btn, .v2tn[data-view="want"]'); if (wb) wb.click(); }
           else if (t.indexOf('简体中文') === 0) { handled = true; close(); if (window.toast) toast('当前界面仅提供简体中文'); }
           if (handled) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
         }, true);
@@ -579,8 +600,9 @@
     '@media(max-width:760px){.v2quick{margin-left:0;width:100%}.v2sortgroup{display:none}}'
   ].join('\n');
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-  var head = document.querySelector('.ssr-head'); if (!head) return;
-  var wrap = head.querySelector('.v2sort'); var sel = wrap && wrap.querySelector('select');
+  var head = document.querySelector('.header, .ssr-head'); if (!head) return;
+  var isOrigHeader = head.classList.contains('header') && !!head.querySelector('.sort-pill');
+  var wrap = head.querySelector('.v2sort'); var sel = document.getElementById('v2sort') || (wrap && wrap.querySelector('select'));
   var SORTS = {
     score: ['综合评分', '优先展示近 24 小时入库高分 · 多维度算法评分排序'],
     hot: ['热门', '基于社区近期互动热度排序'],
@@ -603,12 +625,14 @@
       if (!o.value) o.disabled = true;
     }
   }
-  var sortGroup = document.createElement('div'); sortGroup.className = 'v2sortgroup';
-  var qs = '';
-  for (var qi = 0; qi < QUICKS.length; qi++) qs += '<button type="button" class="v2qs" data-q="' + QUICKS[qi][0] + '" onclick="v2quick(this)" title="' + QUICKS[qi][2] + '">' + QUICKS[qi][1] + '</button>';
-  sortGroup.innerHTML = qs;
-  if (wrap && wrap.parentNode) { wrap.parentNode.insertBefore(sortGroup, wrap); sortGroup.appendChild(wrap); }
-  else head.appendChild(sortGroup);
+  if (!isOrigHeader) {
+    var sortGroup = document.createElement('div'); sortGroup.className = 'v2sortgroup';
+    var qs = '';
+    for (var qi = 0; qi < QUICKS.length; qi++) qs += '<button type="button" class="v2qs" data-q="' + QUICKS[qi][0] + '" onclick="v2quick(this)" title="' + QUICKS[qi][2] + '">' + QUICKS[qi][1] + '</button>';
+    sortGroup.innerHTML = qs;
+    if (wrap && wrap.parentNode) { wrap.parentNode.insertBefore(sortGroup, wrap); sortGroup.appendChild(wrap); }
+    else head.appendChild(sortGroup);
+  }
   var q = document.createElement('div'); q.className = 'v2quick';
   q.innerHTML =
     '<button type="button" class="v2qq" data-q="filter" onclick="v2quick(this)" title="按分类、片商、资源、字幕筛选">筛选</button>' +
@@ -620,7 +644,16 @@
     if (mode === 'recommend') mode = 'rank';
     var isQuick = mode === 'score' || mode === 'hot' || mode === 'rank' || mode === 'random';
     if (sel) sel.value = isQuick ? '' : mode;
-    document.querySelectorAll('.v2qs').forEach(function (b) { b.classList.toggle('on', b.dataset.q === mode); });
+    var quickAria = { score: '综合评分', hot: '热门', rank: '个性化推荐', random: '随机排序' };
+    document.querySelectorAll('.header .sort .opt, .v2qs').forEach(function (b) {
+      var on = b.dataset.q === mode;
+      b.classList.toggle('on', on);
+      if (b.classList.contains('opt') && quickAria[b.dataset.q]) {
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-label', quickAria[b.dataset.q] + (on ? '（已启用）' : ''));
+        b.setAttribute('title', quickAria[b.dataset.q]);
+      }
+    });
     var sb = SORTS[mode] || SORTS.score;
     var hd = document.querySelector('.ssr-score-head span:last-child'); if (hd) hd.textContent = sb[0];
     var dd = document.querySelector('.ssr-score-desc'); if (dd) dd.textContent = sb[1];
