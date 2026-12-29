@@ -21,7 +21,7 @@
   Cache-Control: public, max-age=604800
 
 /
-  Cache-Control: public, max-age=600
+  Cache-Control: no-store
 
 # Service Worker 脚本不要被长缓存（每次更新都要检查）
 /sw.js
