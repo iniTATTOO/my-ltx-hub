@@ -167,9 +167,25 @@
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
     }
   })();
+  function readFavList() {
+    if (window.v2readFavs) return window.v2readFavs();
+    try { var a = JSON.parse(localStorage.getItem('ltx.want') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function writeFavList(a) {
+    if (window.v2writeFavs) window.v2writeFavs(a);
+    else { try { localStorage.setItem('ltx.want', JSON.stringify(a)); } catch (e) {} }
+  }
+  function syncWantBadge(f) {
+    var w = document.querySelector('.header .want');
+    if (!w) return;
+    var b = w.querySelector('b');
+    if (f.size) {
+      if (!b) { b = document.createElement('b'); w.appendChild(b); }
+      b.textContent = f.size > 99 ? '99+' : String(f.size);
+    } else if (b) { b.remove(); }
+  }
   window.v2syncFav = function () {
-    var f = new Set();
-    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) f = new Set(a); } catch (e) {}
+    var f = new Set(readFavList());
     document.querySelectorAll('.v2card').forEach(function (c) {
       var b = c.querySelector('.tool.want');
       if (!b) return;
@@ -179,39 +195,22 @@
       b.title = on ? '取消收藏' : '加入收藏';
       b.setAttribute('aria-label', (on ? '取消收藏: ' : '加入收藏: ') + c.dataset.code);
     });
+    syncWantBadge(f);
   };
   window.v2fav = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var card = btn.closest('.v2card');
     if (!card) return;
-    var f = new Set();
-    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) f = new Set(a); } catch (e) {}
+    var f = new Set(readFavList());
     if (f.has(card.dataset.code)) f.delete(card.dataset.code); else f.add(card.dataset.code);
-    localStorage.setItem('v2.favs', JSON.stringify(Array.from(f)));
+    writeFavList(Array.from(f));
     window.v2syncFav();
     if (window.__v2apply) window.__v2apply();
   };
-  window.v2syncWant = function () {
-    var s = new Set();
-    try { var a = JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(a)) s = new Set(a); } catch (e) {}
-    document.querySelectorAll('.v2wantlnk').forEach(function (b) {
-      var c = b.closest('.v2card'); if (!c) return;
-      var on = s.has(c.dataset.code);
-      b.textContent = on ? '✓ 已想看' : '＋ 想看';
-      b.title = on ? '取消想看' : '加入想看';
-    });
-  };
+  window.v2syncWant = function () { if (window.v2syncExpectBadge) window.v2syncExpectBadge(); };
   window.v2want = function (ev, a) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-    var card = a && a.closest ? a.closest('.v2card') : null; if (!card) return;
-    var s = new Set();
-    try { var r = JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(r)) s = new Set(r); } catch (e) {}
-    var on = !s.has(card.dataset.code);
-    if (on) s.add(card.dataset.code); else s.delete(card.dataset.code);
-    localStorage.setItem('ltx.want', JSON.stringify(Array.from(s)));
-    window.v2syncWant();
-    if (window.__v2state && window.__v2state.view === 'want' && window.__v2apply) window.__v2apply();
-    if (window.toast) window.toast((on ? '已加入想看：' : '已移出想看：') + card.dataset.code);
+    if (window.v2openExpect) window.v2openExpect(ev);
   };
 })();
 
@@ -403,7 +402,7 @@
     var user = S('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>');
     nav.innerHTML =
       '<button class="v2tn" type="button" data-view="fav" onclick="v2view(this)" title="我的收藏">' + heart + '<span>收藏</span></button>' +
-      '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
+      '<button class="v2tn" type="button" onclick="v2openExpect(event)" title="添加期待上架的番号" aria-haspopup="dialog">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/playlist" title="片单广场">' + list + '<span>片单</span></a>' +
       '<button class="v2tn" type="button" title="提交资源" onclick="v2openSubmit(event)">' + plus + '<span>提交</span></button>' +
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
@@ -500,7 +499,7 @@
           else if (t.indexOf('提交资源') === 0) { handled = true; close(); if (window.v2openSubmit) window.v2openSubmit(); }
           else if (t.indexOf('个人中心') === 0) { handled = true; close(); if (window.v2openAccount) window.v2openAccount(); }
     else if (t.indexOf('片单') === 0) { handled = true; close(); location.href = '/playlist'; }
-          else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.header .expect-btn, .v2tn[data-view="want"]'); if (wb) wb.click(); }
+    else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.header .expect-btn, .v2tn[aria-haspopup="dialog"]'); if (wb) wb.click(); }
           else if (t.indexOf('简体中文') === 0) { handled = true; close(); if (window.toast) toast('当前界面仅提供简体中文'); }
           if (handled) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
         }, true);
@@ -1156,9 +1155,9 @@
     try {
       var P = window.v2readPrefs ? window.v2readPrefs() : {};
       if (!P.unfavAfterDownload) return;
-      var fa = new Set(JSON.parse(localStorage.getItem('v2.favs') || '[]'));
+      var fa = new Set(window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'));
       items.forEach(function (it) { fa.delete(it.code); });
-      localStorage.setItem('v2.favs', JSON.stringify(Array.from(fa)));
+      if (window.v2writeFavs) window.v2writeFavs(Array.from(fa)); else localStorage.setItem('v2.favs', JSON.stringify(Array.from(fa)));
       if (window.v2syncFav) window.v2syncFav();
     } catch (e) {}
   }
@@ -1630,7 +1629,7 @@
   }
   window.v2selSelectedItems = selectedItems;
   function favSet() {
-    try { return new Set(JSON.parse(localStorage.getItem('v2.favs') || '[]')); } catch (e) { return new Set(); }
+    try { return new Set(window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]')); } catch (e) { return new Set(); }
   }
   function sync() {
     var on = S.on;
@@ -1737,11 +1736,11 @@
     var items = selectedItems();
     if (!items.length) return;
     var favs = new Set();
-    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
+    try { var a = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
     var allFav = items.every(function (it) { return favs.has(it.code); });
     if (allFav) { items.forEach(function (it) { favs.delete(it.code); }); if (window.toast) toast('已将 ' + items.length + ' 部移出收藏'); }
     else { items.forEach(function (it) { favs.add(it.code); }); if (window.toast) toast('已将 ' + items.length + ' 部加入收藏'); }
-    localStorage.setItem('v2.favs', JSON.stringify(Array.from(favs)));
+    if (window.v2writeFavs) window.v2writeFavs(Array.from(favs)); else localStorage.setItem('v2.favs', JSON.stringify(Array.from(favs)));
     if (window.v2syncFav) window.v2syncFav();
     if (window.__v2apply) window.__v2apply();
     sync();
@@ -2106,6 +2105,7 @@
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function uid() { return 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function ensureCss() { if (document.getElementById('v2lmCss')) return; var st = document.createElement('style'); st.id = 'v2lmCss'; st.textContent = css; document.head.appendChild(st); }
+  window.v2ensureListCss = ensureCss;
   function readLists() {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
