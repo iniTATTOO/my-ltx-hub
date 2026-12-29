@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         LTX 破解资源库 · 一键下载
 // @namespace    ltx-115
-// @version      2.6
-// @description  在 Jasna-LTX 资源库将下载任务直接提交到 115 云下载、aria2、qBittorrent 或 CloudDrive2（可在「下载设置」配置）
+// @version      2.7
+// @description  在 Jasna-LTX 资源库将下载任务直接提交到 115 云下载、aria2、qBittorrent、BitComet、迅雷或 CloudDrive2（可在「下载设置」配置）
 // @match        https://ltxlib.dpdns.org/*
 // @match        https://ltx.ltxrl.de/*
 // @match        https://*.ltxrl.de/*
@@ -299,6 +299,119 @@
     });
     if (r.status === 200 && r.text.trim() !== 'Fails.') return { ok: true, msg: `${urls.length} 个链接` };
     return { ok: false, msg: `qBittorrent 添加失败（HTTP ${r.status}）` };
+  }
+
+  // ---------- BitComet：WebUI API ----------
+  // BitComet 的 Web 界面登录比较特殊：密码要先经过 PBKDF2 + AES-CBC 加密，
+  // 再用换来的 device_token 调后面的接口。
+  const bcNetMsg = '连不上 BitComet，检查 Web UI 地址、BitComet 是否在运行，以及选项里是否启用了 Web 界面';
+  const bcEnc = new TextEncoder();
+  function bcB64(u) {
+    let s = '';
+    for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+    return btoa(s);
+  }
+  async function bcPbkdf2(password, salt) {
+    const key = await crypto.subtle.importKey('raw', bcEnc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 10000, hash: 'SHA-1' }, key, 256));
+  }
+  async function bcAes(plain, password) {
+    const n = crypto.getRandomValues(new Uint8Array(8));
+    const a = crypto.getRandomValues(new Uint8Array(8));
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+    const k1 = await bcPbkdf2(password, n);
+    const k2 = await bcPbkdf2(password, a);
+    const ak = await crypto.subtle.importKey('raw', k1, 'AES-CBC', false, ['encrypt']);
+    // WebCrypto 的 AES-CBC 会自动做 PKCS#7 填充，这里直接传明文即可（不要再手工填充）。
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv: iv }, ak, bcEnc.encode(plain)));
+    const raw = new Uint8Array(34 + ct.length);
+    raw[0] = 3; raw[1] = 1;
+    raw.set(n, 2); raw.set(a, 10); raw.set(iv, 18); raw.set(ct, 34);
+    const hk = await crypto.subtle.importKey('raw', k2, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hk, raw));
+    const out = new Uint8Array(raw.length + mac.length);
+    out.set(raw); out.set(mac, raw.length);
+    return bcB64(out);
+  }
+  async function bcPost(base, path, body, token) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const r = await http({ method: 'POST', url: base + path, headers: headers, data: JSON.stringify(body || {}) }, bcNetMsg);
+    let j = {};
+    try { j = JSON.parse(r.text); } catch {}
+    return { status: r.status, json: j || {}, text: r.text };
+  }
+  async function bcToken(base, target) {
+    let cid = GM_getValue('bcClientId', '');
+    if (!cid) {
+      cid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2);
+      GM_setValue('bcClientId', cid);
+    }
+    const auth = await bcAes(JSON.stringify({ username: target.username || '', password: target.password || '' }), cid);
+    const lr = await bcPost(base, '/api/webui/login', { client_id: cid, authentication: auth });
+    if (lr.status !== 200 || lr.json.error_code !== 'OK' || !lr.json.invite_token) {
+      throw new Error('BitComet 登录失败：' + short(lr.json.error_message || lr.json.error_code || ('HTTP ' + lr.status)));
+    }
+    const dr = await bcPost(base, '/api/device_token/get', { invite_token: lr.json.invite_token, device_id: cid, device_name: 'ltx-115 userscript', platform: 'webui' }, lr.json.invite_token);
+    if (dr.status !== 200 || dr.json.error_code !== 'OK' || !dr.json.device_token) {
+      throw new Error('BitComet 登录失败：' + short(dr.json.error_message || dr.json.error_code || ('HTTP ' + dr.status)));
+    }
+    return dr.json.device_token;
+  }
+  async function addBitcomet(urls, target) {
+    const base = checkUrl(target.url, 'BitComet Web UI');
+    const token = await bcToken(base, target);
+    let dir = (target.dir || '').trim();
+    if (!dir) {
+      const cfg = await bcPost(base, '/api/config/new_task/get', { task_type: 'bt' }, token);
+      const list = cfg.json.save_folders;
+      if (Array.isArray(list) && list.length) dir = (list[0] && list[0].path) || '';
+    }
+    const rid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2);
+    const r = await bcPost(base, '/api_v2/task/torrent_links/add', { torrent_links: urls.join('\n'), save_folder: dir, start_later: false, request_id: rid }, token);
+    const code = String(r.json.error_code || '').toUpperCase();
+    if (r.status !== 200 || (code !== 'OK' && code !== 'PENDING') || !r.json.batch_id) {
+      return { ok: false, msg: 'BitComet 添加失败：' + short(r.json.error_message || r.json.error_code || ('HTTP ' + r.status)) };
+    }
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const q = await bcPost(base, '/api_v2/task/batch_download/query', { batch_id: r.json.batch_id }, token);
+      const res = q.json.batch_download_result;
+      if (res) {
+        const okN = res.succeed_count || 0, exN = res.existing_count || 0, badN = res.failed_count || 0;
+        if (badN > 0) return { ok: false, msg: 'BitComet：成功 ' + okN + ' 个，失败 ' + badN + ' 个' };
+        return { ok: true, msg: '成功 ' + okN + ' 个' + (exN ? '（' + exN + ' 个已存在）' : '') };
+      }
+      const qc = String(q.json.error_code || '').toUpperCase();
+      if (qc !== 'OK' && qc !== 'PENDING') {
+        return { ok: false, msg: 'BitComet 查询失败：' + short(q.json.error_message || q.json.error_code || ('HTTP ' + q.status)) };
+      }
+    }
+    return { ok: true, msg: '已提交 ' + urls.length + ' 个链接（BitComet 处理中）' };
+  }
+
+  // ---------- 迅雷：本机 thunder:// 协议 ----------
+  function thunderB64(s) {
+    const bytes = new TextEncoder().encode(s);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function addThunder(urls) {
+    let ok = 0;
+    for (const u of urls) {
+      const href = 'thunder://' + thunderB64('AA' + u + 'ZZ');
+      const a = document.createElement('a');
+      a.href = href;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      try { a.click(); ok++; } catch (err) {
+        try { a.remove(); } catch (e) {}
+        return { ok: false, msg: '调用迅雷失败：' + (err && err.message ? err.message : '未知错误') };
+      }
+      setTimeout(function () { try { a.remove(); } catch (e) {} }, 1000);
+    }
+    return ok ? { ok: true, msg: '已交给迅雷（首次请允许打开迅雷）' } : { ok: false, msg: '没有可用的链接' };
   }
 
   const cd2Net = '无法连接 CloudDrive2：请检查服务地址、运行状态及跨域授权';
@@ -874,7 +987,7 @@
     return { ok: true, msg: notes.length ? `${baseMsg}（${notes.join('；')}）` : baseMsg };
   }
 
-  const ADD = { 115: add115, aria2: addAria2, qbit: addQbit, cd2: addCd2 };
+  const ADD = { 115: add115, aria2: addAria2, qbit: addQbit, bitcomet: addBitcomet, thunder: addThunder, cd2: addCd2 };
 
   async function test(target) {
     if (target.type === 'aria2') return { ok: true, msg: `aria2 ${safeVersion((await aria2(target, 'aria2.getVersion'))?.version) || '已连接'}` };
@@ -884,6 +997,14 @@
       return { ok: false, msg: `qBittorrent 返回 HTTP ${r.status}` };
     }
     if (target.type === 'cd2') return testCd2(target);
+    if (target.type === 'bitcomet') {
+      const base = checkUrl(target.url, 'BitComet Web UI');
+      const token = await bcToken(base, target);
+      const cfg = await bcPost(base, '/api/config/new_task/get', { task_type: 'bt' }, token);
+      if (cfg.status === 200 && cfg.json.error_code === 'OK') return { ok: true, msg: 'BitComet ' + (safeVersion(cfg.json.version) || '已连接') };
+      return { ok: false, msg: 'BitComet 返回 HTTP ' + cfg.status };
+    }
+    if (target.type === 'thunder') return { ok: true, msg: '迅雷由本机协议唤起，无需测试' };
     return { ok: false, msg: '该方式无需测试' };
   }
 
