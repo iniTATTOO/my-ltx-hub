@@ -1,5 +1,11 @@
 // Temporary JavBus search/list probe: parse movie boxes from a JavBus search/list page.
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const MIRRORS = {
+  javbus: 'https://www.javbus.com',
+  seedmm: 'https://www.seedmm.bond',
+  busdmm: 'https://www.busdmm.casa',
+  cdnbus: 'https://www.cdnbus.casa',
+};
 
 function decodeHtml(s) {
   return String(s || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
@@ -9,7 +15,8 @@ export async function onRequestGet({ request }) {
   const u = new URL(request.url);
   const q = (u.searchParams.get('q') || 'ABF').replace(/[^A-Za-z0-9_-]/g, '');
   const page = Math.max(1, parseInt(u.searchParams.get('page') || '1', 10) || 1);
-  const target = 'https://www.javbus.com/search/' + encodeURIComponent(q) + (page > 1 ? '/' + page : '');
+  const base = MIRRORS[u.searchParams.get('host') || 'javbus'] || MIRRORS.javbus;
+  const target = base + '/search/' + encodeURIComponent(q) + (page > 1 ? '/' + page : '');
   try {
     const r = await fetch(target, {
       headers: {
