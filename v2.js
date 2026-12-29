@@ -295,7 +295,10 @@
       var dm = window.__v2dmmMap && window.__v2dmmMap[it.code];
       if (dm) return dmmCoverUrl(dm);
       var jb = window.__v2jbMap && window.__v2jbMap[it.code];
-      if (jb) return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent('https://www.javbus.com' + jb);
+      if (jb) {
+        var jbt = /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
+        return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent(jbt);
+      }
     }
     return it.cover || it.shot || '';
   };
@@ -350,7 +353,8 @@
             im.setAttribute('src', du);
           }
         } else if (jb) {
-          var ju = '/api/img?w=360&h=500&u=' + encodeURIComponent('https://www.javbus.com' + jb);
+          var jbt = /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
+          var ju = '/api/img?w=360&h=500&u=' + encodeURIComponent(jbt);
           if (im.getAttribute('src') !== ju) {
             im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
             im.setAttribute('src', ju);
