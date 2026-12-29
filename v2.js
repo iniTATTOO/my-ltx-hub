@@ -19,6 +19,7 @@
     var meta = [actorsTxt, it.date || ''].filter(Boolean).join(' · ');
     var score = typeof it.score === 'number' ? it.score.toFixed(2) : esc(it.score);
     var code = esc(it.code);
+    var detailHref = '/movie/' + encodeURIComponent(it.code || '');
     var link = it.link || '';
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
     var sz = sizeStr(it.size);
@@ -27,7 +28,7 @@
     var added = Number(it.added_at) || 0;
     var extra = '<span class="v2added" data-ts="' + added + '"></span>';
     if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
-    extra += '<span class="v2dlink"><a href="#" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code);return false">详情</a></span>';
+    extra += '<span class="v2dlink"><a href="' + detailHref + '">详情</a></span>';
     extra += '<span class="v2dlink"><a href="#" class="v2wantlnk" onclick="v2want(event,this);return false">＋ 想看</a></span>';
     var act;
     if (link) {
@@ -42,12 +43,12 @@
       '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
       '" data-size="' + (Number(it.size) || 0) + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
-      '<a class="v2cover" href="' + esc(it.url || '#') + '" target="_blank" rel="noopener"><div class="ssr-thumb"><img src="' + esc(cover) +
+      '<a class="v2cover" href="' + detailHref + '"><div class="ssr-thumb"><img src="' + esc(cover) +
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
       '<button class="v2selbox" type="button" aria-label="选择 ' + code + '" onclick="v2selToggle(event,this.closest(\'.v2card\'))"></button>' +
       '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
-      sub + '<div class="ssr-body"><h2 class="ssr-title" style="cursor:pointer" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code)" title="查看详情">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
+      sub + '<div class="ssr-body"><h2 class="ssr-title" title="查看详情"><a class="v2titlelink" href="' + detailHref + '" style="color:inherit;text-decoration:none">' + esc(title) + '</a></h2><div class="ssr-meta">' + esc(meta) +
       '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
   window.v2cardHtml = cardHtml;
@@ -347,7 +348,7 @@
     var sb = document.querySelectorAll('.v2sub'); for (var si = 0; si < sb.length; si++) sb[si].style.display = subOn ? '' : 'none';
     for (var i = 0; i < cards.length; i++) {
       var c = cards[i]; var h = c.querySelector('.ssr-title');
-      if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; if (h.textContent !== t) h.textContent = t; }
+      if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; var ha = h.querySelector('a.v2titlelink') || h; if (ha.textContent !== t) ha.textContent = t; }
       var im = c.querySelector('.ssr-thumb img');
       if (im) {
         if (!im.getAttribute('data-jdb')) im.setAttribute('data-jdb', im.getAttribute('src') || '');
@@ -897,6 +898,11 @@
   function doAddItem(it, link, btn) {
     var s = readDownload();
     var method = s.method || '115';
+    if (!s.chosen) {
+      if (window.v2openDlGuide) window.v2openDlGuide();
+      else if (window.toast) toast('未设置下载方式，请先在下载设置里选择一种方式并设为默认');
+      return;
+    }
     if (method === 'mark') {
       markItems([it]);
       if (window.toast) toast('已标记 ' + it.code + ' 为已下载');
@@ -960,6 +966,7 @@
     var usable = items.filter(function (it) { return primaryLink(it); });
     if (!usable.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
     var s = readDownload();
+    if (!s.chosen) { window.v2openDlGuide(); return; }
     var method = s.method || '115';
     if (method === 'mark') { var mc = markItems(usable); if (window.toast) toast('已标记 ' + mc + ' 部为已下载'); return; }
     var urls = usable.map(primaryLink);
@@ -990,6 +997,25 @@
     });
   };
 
+  window.v2openDlGuide = function () {
+    window.__v2dlGuide = true;
+    window.v2openDl();
+  };
+  window.v2addByCode = function (code, btn, ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var it = window.v2findItem ? window.v2findItem(code) : null;
+    if (!it) { if (window.toast) toast('没有找到该作品'); return; }
+    var links = allLinks(it);
+    if (!links.length) { if (window.toast) toast('这个作品暂无链接'); return; }
+    var s = readDownload();
+    if (!s.chosen) { window.v2openDlGuide(); return; }
+    if (links.length > 1 && s.askResourceOnDownload) {
+      pickResource(it, function (link) { doAddItem(it, link, btn); });
+    } else {
+      doAddItem(it, links[0], btn);
+    }
+  };
+
   // Styles (kept from previous dialog, extended with restored options / selection UI is separate).
   var s = document.createElement('style');
   s.id = 'v2dlCss';
@@ -1004,6 +1030,8 @@
     '.v2dl-status{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#cdd0da;background:#11131a;border:1px solid #2a2d37;border-radius:10px;padding:9px 11px;margin-bottom:10px}' +
     '.v2dl-status b{font-weight:600;color:#8fe0b0}' +
     '.v2dl-status b.off{color:#ff8a8a}' +
+    '.v2dl-guide{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#ffd9a0;background:#2a2114;border:1px solid #5a4420;border-radius:10px;padding:10px 12px;margin-bottom:10px;line-height:1.55}' +
+    '.v2dl-guide b{font-size:13px;color:#ffc46b}' +
     '.v2dl-link{color:#7ea4ff;border:0;background:none;padding:0;font:inherit;font-size:12px;cursor:pointer;text-decoration:none}' +
     '.v2dl-link:hover{text-decoration:underline}' +
     '.v2dl-f{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#b6b9c3;margin-top:10px}' +
@@ -1076,6 +1104,8 @@
   window.v2openDl = function (ev) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     if (document.getElementById('v2dlWrap')) { window.v2dlClose(); return; }
+    var guideMode = !!window.__v2dlGuide;
+    window.__v2dlGuide = false;
     window.v2dlClose();
     var oc = document.getElementById('v2chgWrap'); if (oc) oc.remove();
     var oa = document.getElementById('v2acctWrap'); if (oa) oa.remove();
@@ -1083,6 +1113,7 @@
     var st = scriptState();
     var opts = METHODS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === d.method ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('');
     var h = '<div class="v2dl-box"><div class="v2dl-h"><h2>下载设置</h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2dlClose()">×</button></div>' +
+      (guideMode ? '<div class="v2dl-guide" id="v2dlGuide"><b>请先设置下载方式</b><span>选择一种下载方式，勾选下方「设为默认下载方式」并保存；之后点「添加到下载」就会直接使用它。</span></div>' : '') +
       '<div class="v2dl-status">油猴脚本：<b class="' + (st[1] ? '' : 'off') + '">' + st[0] + '</b><span class="v2dl-spacer"></span>' +
       '<a class="v2dl-link" href="/ltx-115.user.js" download="ltx-115.user.js">下载脚本</a>' +
       '<button class="v2dl-link" type="button" onclick="v2dlCopyScript()">复制脚本代码</button>' +
@@ -1107,6 +1138,7 @@
         '<div class="v2dl-row2"><label class="v2dl-f">用户名（未填令牌时）<input id="v2dlCd2User" value="' + es(d.cd2.username) + '"></label><label class="v2dl-f">密码（未填令牌时）<input id="v2dlCd2Pass" type="password" value="' + es(d.cd2.password) + '"></label></div>' +
         '<p class="v2dl-note">通过 CloudDrive2 离线下载到已挂载云盘（需要最新版油猴脚本）。</p></div>' +
       '<div class="v2dl-checks">' +
+        '<label><input type="checkbox" id="v2dlSetDefault"' + (d.chosen ? ' checked' : '') + '> 设为默认下载方式 <small>' + (d.chosen ? '已设为默认，点「添加到下载」直接使用此方式' : '当前未设置默认方式，点「添加到下载」会先打开本设置') + '</small></label>' +
         '<label><input type="checkbox" id="v2dlAskResource"' + (d.askResourceOnDownload ? ' checked' : '') + '> 多资源下载前弹出选择 <small>影片有多个资源时，点击「添加到下载」先弹窗选择版本</small></label>' +
         '<label><input type="checkbox" id="v2dlDlSub"' + (d.downloadSubtitle ? ' checked' : '') + '> 同时下载字幕到同级目录 <small>支持 115 / aria2 / CloudDrive2</small></label>' +
       '</div>' +
@@ -1136,14 +1168,14 @@
     if (document.getElementById('v2dlCd2Url')) d.cd2 = { url: val('v2dlCd2Url'), dir: val('v2dlCd2Dir'), token: val('v2dlCd2Token'), username: val('v2dlCd2User'), password: val('v2dlCd2Pass') };
     if (document.getElementById('v2dlAskResource')) d.askResourceOnDownload = chk('v2dlAskResource');
     if (document.getElementById('v2dlDlSub')) d.downloadSubtitle = chk('v2dlDlSub');
-    d.method = method; d.chosen = true;
+    d.method = method; d.chosen = chk('v2dlSetDefault');
     return d;
   }
   window.v2dlSave = function () {
     try {
       var d = formSettings();
       localStorage.setItem(DOWNLOAD_KEY, JSON.stringify(d));
-      if (window.toast) toast('下载设置已保存');
+      if (window.toast) toast(d.chosen ? '下载设置已保存，已设为默认下载方式' : '下载设置已保存（未设为默认，点「添加到下载」前仍需设置默认方式）');
       window.v2dlClose();
     } catch (e) { if (window.toast) toast('保存失败：' + (e && e.message)); }
   };
