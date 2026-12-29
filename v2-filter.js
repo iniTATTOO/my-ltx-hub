@@ -106,14 +106,13 @@
     var qq = String(st.q || '').trim().toLowerCase();
     var terms = qq ? qq.split(/\s+/) : [];
     var P = {}; try { P = window.v2readPrefs ? window.v2readPrefs() : {}; } catch (e) {}
-    var favs = new Set(), wants = new Set(), dismissed = new Set();
-    try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
-    try { var b = JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(b)) wants = new Set(b); } catch (e) {}
+    var favs = new Set(), dismissed = new Set();
+    try { var a = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
     try { var c = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); if (Array.isArray(c)) dismissed = new Set(c); } catch (e) {}
     var dl = dlSet();
     var hd = P.hideDownloaded ? dl : new Set();
     var since = 0;
-    if (st.period && st.period !== 'all') since = Date.now() - (st.period === 'day' ? 86400000 : st.period === 'week' ? 604800000 : 2592000000);
+    if (st.period && st.period !== 'all' && (window.__v2sort || 'score') !== 'hot') since = Date.now() - (st.period === 'day' ? 86400000 : st.period === 'week' ? 604800000 : 2592000000);
     var f = draft || flt();
     var fg = f.genres || [];
     var n = 0;
@@ -130,10 +129,9 @@
       if (st.actor && (it.actors || []).join('、').indexOf(st.actor) < 0) continue;
       if (since && (+it.added_at || 0) < since) continue;
       if (st.view === 'fav' && !favs.has(it.code)) continue;
-      if (st.view === 'want' && !wants.has(it.code)) continue;
       if (dismissed.has(it.code)) continue;
       if (st.view !== 'fav' && P.hideFavorites && favs.has(it.code)) continue;
-      if (st.view !== 'want' && P.hideDownloaded && hd.has(it.code)) continue;
+      if (st.view !== 'fav' && P.hideDownloaded && hd.has(it.code)) continue;
       if (st.subOnly && !it.subtitle) continue;
       if (fg.length) {
         var gt = it.genres || [], gok = true;
