@@ -463,7 +463,7 @@
   if (sel) {
     sel.setAttribute('onchange', 'v2sortCards(this.value)');
     var optDefs = [['score', '综合评分'], ['hot', '热门'], ['rank', '推荐'], ['date', '日期'], ['added', '入库'], ['size', '大小'], ['code', '番号'], ['random', '随机']];
-    var curSort = window.__v2sort || 'rank';
+    var curSort = window.__v2sort || 'score';
     sel.innerHTML = '';
     for (var oi = 0; oi < optDefs.length; oi++) {
       var o = document.createElement('option');
