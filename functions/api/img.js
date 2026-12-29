@@ -3,6 +3,7 @@ const ALLOW = [
   'c0.jdbstatic.com', 'c1.jdbstatic.com', 'c2.jdbstatic.com',
   'c3.jdbstatic.com', 'c4.jdbstatic.com', 'c5.jdbstatic.com',
   'cf.javfree.me', 'javfree.me', 'pics.dmm.co.jp',
+  'image.mgstage.com',
   'www.javbus.com', 'javbus.com',
   'pbs.twimg.com', 'video.twimg.com', 'abs.twimg.com',
 ];
@@ -39,10 +40,13 @@ export async function onRequestGet({ request }) {
   const w = url.searchParams.get('w');
   const h = url.searchParams.get('h');
 
-  const referer = /(^|\.)javbus\.com$/i.test(host) ? 'https://www.javbus.com/' : 'https://javdb.com/';
+  const isJavbus = /(^|\.)javbus\.com$/i.test(host);
+  const isMgstage = /(^|\.)mgstage\.com$/i.test(host);
+  const referer = isJavbus ? 'https://www.javbus.com/' : (isMgstage ? 'https://www.mgstage.com/' : 'https://javdb.com/');
   // 有尺寸参数时先走图片 CDN 压缩（体积可降到 1/10），失败再直取原图
   const tries = [];
-  if (w) {
+  // wsrv blocks mgstage.com by policy, so fetch official MGS images directly.
+  if (w && !isMgstage) {
     const q = new URLSearchParams({ w, output: 'webp', q: '80', url: target });
     if (h) q.set('h', h);
     if (h) q.set('fit', 'cover');
@@ -55,7 +59,13 @@ export async function onRequestGet({ request }) {
       const r = await grab(u, { Referer: referer });
       if (!r.ok) continue;
       const body = await r.arrayBuffer();
-      const type = r.headers.get('content-type') || 'image/jpeg';
+      let type = r.headers.get('content-type') || 'image/jpeg';
+      if (!/^image\//i.test(type)) {
+        const b = new Uint8Array(body, 0, Math.min(4, body.byteLength));
+        if (b[0] === 0xFF && b[1] === 0xD8) type = 'image/jpeg';
+        else if (b[0] === 0x89 && b[1] === 0x50) type = 'image/png';
+        else if (b[0] === 0x52 && b[1] === 0x49) type = 'image/webp';
+      }
       return new Response(body, {
         status: 200,
         headers: {
