@@ -288,6 +288,14 @@
     if (dmm[0] === 'pics') return 'https://pics.dmm.co.jp/digital/video/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
     return 'https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
   }
+  function jbCoverTarget(jb, P) {
+    if (!jb) return '';
+    if (typeof jb === 'object') {
+      var land = P && P.cover === 'landscape';
+      return (land ? (jb.l || jb.p) : (jb.p || jb.l)) || '';
+    }
+    return /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
+  }
   window.v2coverUrl = function (it, w) {
     if (!it) return '';
     var P = window.v2readPrefs ? window.v2readPrefs() : {};
@@ -296,8 +304,8 @@
       if (dm) return dmmCoverUrl(dm);
       var jb = window.__v2jbMap && window.__v2jbMap[it.code];
       if (jb) {
-        var jbt = /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
-        return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent(jbt);
+        var jbt = jbCoverTarget(jb, P);
+        if (jbt) return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent(jbt);
       }
     }
     return it.cover || it.shot || '';
@@ -354,12 +362,14 @@
             im.setAttribute('src', du);
           }
         } else if (jb) {
-          var jbt = /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
-          var ju = '/api/img?w=900&u=' + encodeURIComponent(jbt);
-          if (c.dataset.cover !== ju) c.dataset.cover = ju;
-          if (im.getAttribute('src') !== ju) {
-            im.onerror = function () { this.onerror = null; var fb = this.getAttribute('data-jdb') || ''; var card = this.closest ? this.closest('.v2card') : null; if (card) card.dataset.cover = fb; this.src = fb; };
-            im.setAttribute('src', ju);
+          var jbt = jbCoverTarget(jb, P);
+          if (jbt) {
+            var ju = '/api/img?w=900&u=' + encodeURIComponent(jbt);
+            if (c.dataset.cover !== ju) c.dataset.cover = ju;
+            if (im.getAttribute('src') !== ju) {
+              im.onerror = function () { this.onerror = null; var fb = this.getAttribute('data-jdb') || ''; var card = this.closest ? this.closest('.v2card') : null; if (card) card.dataset.cover = fb; this.src = fb; };
+              im.setAttribute('src', ju);
+            }
           }
         } else {
           if (c.dataset.cover !== baseSrc) c.dataset.cover = baseSrc;
