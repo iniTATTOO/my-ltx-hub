@@ -251,6 +251,11 @@ export async function onRequest(context) {
       const c = await listKeys(KV, 'comment:');
       const s = await listKeys(KV, 'submission:');
       const f = await listKeys(KV, 'feedback:');
+      let updatedAt = new Date().toISOString();
+      try {
+        const mr = await fetch(new URL('/data/movies-manifest.json', url.origin), { cf: { cacheTtl: 0 }, headers: { 'Cache-Control': 'no-cache' } });
+        if (mr.ok) { const mj = await mr.json(); if (mj && mj.updated_at) updatedAt = mj.updated_at; }
+      } catch (e) {}
       return json({
         ok: true,
         status: 'ok',
@@ -258,7 +263,7 @@ export async function onRequest(context) {
           comments: c.length,
           submissions: s.length,
           feedback: f.length,
-          updated_at: new Date().toISOString(),
+          updated_at: updatedAt,
           backend: 'pages-functions',
         },
       });

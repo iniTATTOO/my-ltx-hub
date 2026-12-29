@@ -363,8 +363,8 @@
       if (window.toast) toast('已触发更新，约 1~3 分钟后完成，页面会自动刷新', 6000);
       var timer = setInterval(function () {
         if (Date.now() - t0 > 240000) { clearInterval(timer); reset(); return; }
-        fetch('/api/status?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (s) {
-          if (s && s.data && s.data.updated_at && new Date(s.data.updated_at).getTime() > t0) { clearInterval(timer); location.reload(); }
+        fetch('/data/movies-manifest.json?t=' + Date.now()).then(function (r) { return r.json(); }).then(function (s) {
+          if (s && s.updated_at && new Date(s.updated_at).getTime() > t0) { clearInterval(timer); location.reload(); }
         }).catch(function () {});
       }, 8000);
     }).catch(function (e) {
