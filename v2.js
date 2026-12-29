@@ -244,6 +244,44 @@
     document.body.appendChild(ov);
     var close = function () { ov.remove(); window.removeEventListener('message', window.__v2prefsHandler); };
     ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    function updatePrefsDlStatus() {
+      try {
+        var doc = f.contentDocument;
+        if (!doc) return;
+        var rows = doc.querySelectorAll('button.row');
+        var row = null;
+        for (var i = 0; i < rows.length; i++) {
+          if ((rows[i].textContent || '').replace(/\s+/g, ' ').trim().indexOf('下载设置') === 0) { row = rows[i]; break; }
+        }
+        if (!row) return;
+        var span = row.querySelector('small.script span');
+        if (!span) return;
+        var d = window.v2readDownload ? window.v2readDownload() : null;
+        var names = { mark: '标记为已下载', '115': '115 云下载', aria2: 'aria2', qbit: 'qBittorrent', bitcomet: 'BitComet', thunder: '迅雷', cd2: 'CloudDrive2' };
+        span.textContent = (d && d.chosen) ? ('已设置：' + (names[d.method] || d.method)) : '未设置下载方式';
+      } catch (err) {}
+    }
+    f.addEventListener('load', function () {
+      try {
+        var doc = f.contentDocument;
+        if (!doc) return;
+        updatePrefsDlStatus();
+        doc.addEventListener('click', function (e) {
+          var btn = e.target && e.target.closest ? e.target.closest('button.row') : null;
+          if (!btn) return;
+          var t = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+          var handled = false;
+          if (t.indexOf('下载设置') === 0) { handled = true; close(); if (window.v2openDl) window.v2openDl(); }
+          else if (t.indexOf('更新日志') === 0) { handled = true; close(); if (window.v2openChangelog) window.v2openChangelog(); }
+          else if (t.indexOf('提交资源') === 0) { handled = true; close(); if (window.v2openSubmit) window.v2openSubmit(); }
+          else if (t.indexOf('个人中心') === 0) { handled = true; close(); if (window.v2openAccount) window.v2openAccount(); }
+          else if (t.indexOf('片单') === 0) { handled = true; close(); location.href = '/v2playlist.html'; }
+          else if (t.indexOf('期待') === 0) { handled = true; close(); var wb = document.querySelector('.v2tn[data-view="want"]'); if (wb) wb.click(); }
+          else if (t.indexOf('简体中文') === 0) { handled = true; close(); if (window.toast) toast('当前界面仅提供简体中文'); }
+          if (handled) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+        }, true);
+      } catch (err) {}
+    });
     window.__v2prefsHandler = function (e) {
       if (e.data === 'v2prefs-close') close();
     };
@@ -385,7 +423,7 @@
   window.addEventListener('message', function (e) {
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'v2prefs') { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
-    else if (e.data.type === 'v2prefs-nav') { location.href = '/'; }
+    else if (e.data.type === 'v2prefs-nav') { /* handled inside the prefs iframe; never reload the page */ }
   });
   try {
     if (window.matchMedia) {
@@ -732,10 +770,12 @@
     method: '115', chosen: false, dir115: '',
     aria2: { rpc: 'http://localhost:6800/jsonrpc', secret: '', dir: '' },
     qbit: { url: 'http://localhost:8080', username: 'admin', password: '', dir: '', category: '' },
+    bitcomet: { url: 'http://127.0.0.1:8080', username: 'admin', password: '', dir: '' },
+    thunder: {},
     cd2: { url: 'http://localhost:19798', token: '', username: '', password: '', dir: '' },
     askResourceOnDownload: true, downloadSubtitle: false
   };
-  var METHODS = [['mark', '标记（仅本地记录）'], ['115', '115 云下载'], ['aria2', 'aria2'], ['qbit', 'qBittorrent'], ['cd2', 'CloudDrive2']];
+  var METHODS = [['mark', '标记（仅本地记录）'], ['115', '115 云下载'], ['aria2', 'aria2'], ['qbit', 'qBittorrent'], ['bitcomet', 'BitComet'], ['thunder', '迅雷'], ['cd2', 'CloudDrive2']];
   function es(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -753,6 +793,8 @@
       dir115: typeof e.dir115 === 'string' ? e.dir115 : '',
       aria2: Object.assign({}, DL_DEF.aria2, (e.aria2 && typeof e.aria2 === 'object') ? e.aria2 : {}),
       qbit: Object.assign({}, DL_DEF.qbit, (e.qbit && typeof e.qbit === 'object') ? e.qbit : {}),
+      bitcomet: Object.assign({}, DL_DEF.bitcomet, (e.bitcomet && typeof e.bitcomet === 'object') ? e.bitcomet : {}),
+      thunder: Object.assign({}, DL_DEF.thunder, (e.thunder && typeof e.thunder === 'object') ? e.thunder : {}),
       cd2: Object.assign({}, DL_DEF.cd2, (e.cd2 && typeof e.cd2 === 'object') ? e.cd2 : {}),
       askResourceOnDownload: typeof e.askResourceOnDownload === 'boolean' ? e.askResourceOnDownload : DL_DEF.askResourceOnDownload,
       downloadSubtitle: typeof e.downloadSubtitle === 'boolean' ? e.downloadSubtitle : DL_DEF.downloadSubtitle
@@ -764,6 +806,8 @@
     if (method === '115') return { type: '115', dir: String(s.dir115 || '').trim() };
     if (method === 'aria2') return { type: 'aria2', rpc: s.aria2.rpc, secret: s.aria2.secret, dir: s.aria2.dir };
     if (method === 'qbit') return { type: 'qbit', url: s.qbit.url, username: s.qbit.username, password: s.qbit.password, dir: s.qbit.dir, category: s.qbit.category };
+    if (method === 'bitcomet') return { type: 'bitcomet', url: s.bitcomet.url, username: s.bitcomet.username, password: s.bitcomet.password, dir: s.bitcomet.dir };
+    if (method === 'thunder') return { type: 'thunder' };
     if (method === 'cd2') return { type: 'cd2', url: s.cd2.url, token: s.cd2.token, username: s.cd2.username, password: s.cd2.password, dir: s.cd2.dir };
     return { type: '115', dir: '' };
   }
@@ -1132,6 +1176,12 @@
         '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlQbitUser" value="' + es(d.qbit.username) + '"></label><label class="v2dl-f">密码<input id="v2dlQbitPass" type="password" value="' + es(d.qbit.password) + '"></label></div>' +
         '<div class="v2dl-row2"><label class="v2dl-f">保存目录（选填）<input id="v2dlQbitDir" placeholder="留空使用默认目录" value="' + es(d.qbit.dir) + '"></label><label class="v2dl-f">分类（选填）<input id="v2dlQbitCat" placeholder="可选" value="' + es(d.qbit.category) + '"></label></div>' +
         '<p class="v2dl-note">通过 qBittorrent 下载 bt 任务，需在设置里打开 Web UI。</p></div>' +
+      '<div class="v2dl-group" data-m="bitcomet">' +
+        '<label class="v2dl-f">Web UI 地址<input id="v2dlBcUrl" value="' + es(d.bitcomet.url) + '"></label>' +
+        '<div class="v2dl-row2"><label class="v2dl-f">用户名<input id="v2dlBcUser" value="' + es(d.bitcomet.username) + '"></label><label class="v2dl-f">密码<input id="v2dlBcPass" type="password" value="' + es(d.bitcomet.password) + '"></label></div>' +
+        '<label class="v2dl-f">保存目录（选填）<input id="v2dlBcDir" placeholder="留空则使用 BitComet 的默认下载目录" value="' + es(d.bitcomet.dir) + '"></label>' +
+        '<p class="v2dl-note">在 BitComet 选项里开启 Web 界面（远程控制），默认地址 http://127.0.0.1:8080；需要油猴脚本转发。</p></div>' +
+      '<div class="v2dl-group" data-m="thunder"><p class="v2dl-note">点击「添加到下载」后由本机迅雷接管，需要电脑已安装迅雷；首次会询问是否打开迅雷。支持 ed2k 和磁力链接。</p></div>' +
       '<div class="v2dl-group" data-m="cd2">' +
         '<label class="v2dl-f">服务地址<input id="v2dlCd2Url" value="' + es(d.cd2.url) + '"></label>' +
         '<label class="v2dl-f">保存目录<input id="v2dlCd2Dir" placeholder="云盘完整路径，如 /115/云下载（目录不存在将自动创建）" value="' + es(d.cd2.dir) + '"><span class="v2dl-hint">云盘完整路径，如 /115/云下载（目录不存在将自动创建）</span></label>' +
@@ -1166,6 +1216,7 @@
     if (document.getElementById('v2dlDir115')) d.dir115 = val('v2dlDir115');
     if (document.getElementById('v2dlAriaRpc')) d.aria2 = { rpc: val('v2dlAriaRpc'), secret: val('v2dlAriaSecret'), dir: val('v2dlAriaDir') };
     if (document.getElementById('v2dlQbitUrl')) d.qbit = { url: val('v2dlQbitUrl'), username: val('v2dlQbitUser'), password: val('v2dlQbitPass'), dir: val('v2dlQbitDir'), category: val('v2dlQbitCat') };
+    if (document.getElementById('v2dlBcUrl')) d.bitcomet = { url: val('v2dlBcUrl'), username: val('v2dlBcUser'), password: val('v2dlBcPass'), dir: val('v2dlBcDir') };
     if (document.getElementById('v2dlCd2Url')) d.cd2 = { url: val('v2dlCd2Url'), dir: val('v2dlCd2Dir'), token: val('v2dlCd2Token'), username: val('v2dlCd2User'), password: val('v2dlCd2Pass') };
     if (document.getElementById('v2dlAskResource')) d.askResourceOnDownload = chk('v2dlAskResource');
     if (document.getElementById('v2dlDlSub')) d.downloadSubtitle = chk('v2dlDlSub');
@@ -1185,9 +1236,11 @@
     function show(t, ok) { msg.textContent = t; msg.className = 'v2dl-testmsg ' + (ok ? 'ok' : 'err'); }
     var d = formSettings();
     if (d.method === 'mark') { show('仅标记为已下载，无需测试连接', true); return; }
+    if (d.method === 'thunder') { show('迅雷由本机协议唤起，无需测试连接', true); return; }
     var v = userscriptVersion();
     if (v === 0) { show('未检测到油猴脚本，请先安装并刷新页面', false); return; }
-    if (v < 5) { show('测试连接需要最新版油猴脚本（当前 v' + v + '）', false); return; }
+    if (d.method === 'cd2' && v < 5) { show('CloudDrive2 需要最新版油猴脚本（当前 v' + v + '）', false); return; }
+    if (v < 4) { show('测试连接需要新版油猴脚本（当前 v' + v + '）', false); return; }
     show('连接中…', true);
     window.v2sendUserRequest('ltx115:test', { target: targetFor(d.method, d) }, 15000).then(function (res) {
       if (res && res.ok) show('已连接：' + (res.msg || '成功'), true);
