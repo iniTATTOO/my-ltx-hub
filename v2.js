@@ -713,7 +713,8 @@
   var q = document.createElement('div'); q.className = 'v2quick';
   q.innerHTML =
     '<button type="button" class="tool filter-btn" data-q="filter" onclick="v2openFilter(event)" aria-haspopup="dialog" title="按分类、片商、资源、字幕筛选"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-filter"></use></svg><span>筛选</span></button>' +
-    '<button type="button" class="tool select-btn" data-q="multi" onclick="v2selMode(this)" aria-pressed="false" title="多选作品进行批量操作（按住 Shift 可连选）"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-checkSquare"></use></svg><span>多选</span></button>';
+    '<button type="button" class="tool select-btn" data-q="multi" onclick="v2selMode(this)" aria-pressed="false" title="多选作品进行批量操作（按住 Shift 可连选）"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-checkSquare"></use></svg><span>多选</span></button>' +
+    '<button type="button" class="tool translate-btn" data-q="translate" onclick="v2translatePage(this)" title="把当前看到的作品标题翻译成中文（Google，缓存在本机）"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-globe"></use></svg><span>翻译</span></button>';
   var toolbar = document.querySelector('.ssr-toolbar');
   if (toolbar) toolbar.appendChild(q);
   function syncSortUI(mode) {
@@ -2007,10 +2008,11 @@
     }
     for (var w = 0; w < Math.min(6, total); w++) worker();
   }
+  function setToolText(btn, text) { var s = btn.querySelector('span'); if (s) s.textContent = text; else btn.textContent = text; }
   function setAutoButton(busy) {
-    var btn = document.querySelector('.v2qq[data-q="translate"]');
+    var btn = document.querySelector('.v2qq[data-q="translate"], .v2quick .tool[data-q="translate"]');
     if (!btn || btn.dataset.busy === '1') return;
-    btn.textContent = busy ? '翻译中' : '翻译';
+    setToolText(btn, busy ? '翻译中' : '翻译');
     btn.classList.toggle('on', !!busy);
   }
   window.v2autoTranslate = function () {
@@ -2046,9 +2048,9 @@
       if (window.toast) toast(Object.keys(inflight).length ? '正在翻译中…' : '当前屏幕的标题已是中文或已翻译过');
       return;
     }
-    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); btn.textContent = '翻译中 0/' + list.length;
-    runBatch(list, function (n, t) { if (btn.isConnected) btn.textContent = '翻译中 ' + n + '/' + t; }, function (done, fail) {
-      btn.disabled = false; delete btn.dataset.busy; btn.classList.remove('on'); btn.textContent = '翻译';
+    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); setToolText(btn, '翻译中 0/' + list.length);
+    runBatch(list, function (n, t) { if (btn.isConnected) setToolText(btn, '翻译中 ' + n + '/' + t); }, function (done, fail) {
+      btn.disabled = false; delete btn.dataset.busy; btn.classList.remove('on'); setToolText(btn, '翻译');
       if (autoActive === 0) btn.classList.remove('on');
       if (window.toast) toast('已翻译 ' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '') + '（已缓存）');
     });
