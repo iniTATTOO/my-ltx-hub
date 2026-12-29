@@ -288,7 +288,9 @@
         var baseSrc = im.getAttribute('data-jdb') || '';
         var dmm = (P.dmmCover && window.__v2dmmMap) ? window.__v2dmmMap[c.dataset.code] : null;
         if (dmm) {
-          var du = 'https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg';
+          var du = dmm[0] === 'pics'
+            ? ('https://pics.dmm.co.jp/digital/video/' + dmm[2] + '/' + dmm[2] + 'pl.jpg')
+            : ('https://awsimgsrc.dmm.co.jp/pics_dig/' + dmm[1] + '/' + dmm[2] + '/' + dmm[2] + 'pl.jpg');
           if (im.getAttribute('src') !== du) {
             im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
             im.setAttribute('src', du);
