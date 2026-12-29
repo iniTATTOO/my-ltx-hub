@@ -187,6 +187,39 @@
   function iconSvg(name, size, fill) {
     return '<svg data-v-225cf96a="" data-v-b9c3591b="" class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use data-v-225cf96a="" href="#i-' + name + '"></use></svg>';
   }
+  // Pixel avatar: same hash/pattern as the original comment avatar component.
+  function avatarSvg(uid) {
+    var id = String(uid || 'x');
+    var h = 2166136261;
+    var arr = [];
+    for (var r = 0; r < 3; r++) {
+      var str = id + r;
+      for (var i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      arr.push(h);
+    }
+    var hue = arr[0] % 360;
+    var bgHue = (hue + arr[2] % 40 - 20 + 360) % 360;
+    var fg = 'oklch(0.72 0.14 ' + hue + ')';
+    var bg = 'oklch(0.3 0.05 ' + bgHue + ')';
+    var cells = [];
+    for (var y = 0; y < 5; y++) {
+      for (var x = 0; x < 3; x++) {
+        if ((arr[1] >>> (y * 3 + x)) & 1) {
+          cells.push([x, y]);
+          if (x < 2) cells.push([4 - x, y]);
+        }
+      }
+    }
+    if (!cells.length) for (var yy = 0; yy < 5; yy++) cells.push([2, yy]);
+    var out = '<svg data-v-78e6c012="" data-v-f295bf24="" class="avatar" width="32" height="32" viewBox="0 0 7 7" aria-hidden="true"><rect data-v-78e6c012="" width="7" height="7" fill="' + bg + '"></rect>';
+    for (var ci = 0; ci < cells.length; ci++) {
+      out += '<rect data-v-78e6c012="" x="' + (cells[ci][0] + 1) + '" y="' + (cells[ci][1] + 1) + '" width="1" height="1" fill="' + fg + '" shape-rendering="crispEdges"></rect>';
+    }
+    return out + '</svg>';
+  }
   function fmtVotes(n) {
     n = Number(n) || 0;
     if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w';
@@ -751,14 +784,16 @@
       '<aside data-v-5154531c="" data-v-b9c3591b="" class="ad-slot ad-slot-top-native ad-slot-collapsed" aria-hidden="true" aria-label="Advertisement"></aside>' +
       '<section class="detail-section" data-v-b9c3591b="" id="v2dpGallerySec"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">预览截图<span class="sec-count" data-v-b9c3591b="" id="v2dpGalCount">0</span></h2><div class="sec-acts" data-v-b9c3591b=""><button class="sec-btn" data-v-b9c3591b="" type="button" id="v2dpFullShot">' + iconSvg('layers', 14) + '<span data-v-b9c3591b="">完整长图</span></button></div></div>' +
         '<div data-v-d9ad5bdf="" data-v-b9c3591b="" class="shot-gallery" id="v2dpGallery"></div></section>' +
-      '<section class="detail-section comments-sec" data-v-b9c3591b="" id="detail-comments"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">评论<span class="sec-count" data-v-b9c3591b="" id="v2dpCommentCount">0</span></h2><div class="v2dp-sort" id="v2dpSort"><button type="button" data-sort="hot" class="on">最热</button><button type="button" data-sort="new">最新</button></div></div>' +
-        '<div class="v2dp-compose">' +
-          '<textarea id="v2dpCommentInput" maxlength="500" placeholder="友善交流，理性发言…（最多 500 字，禁止发布链接）" aria-label="发表评论"></textarea>' +
-          '<input id="v2dpHp" class="v2dp-hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
-          '<div class="v2dp-compose-foot"><span class="v2dp-hint" id="v2dpCommentHint">0 / 500 · Ctrl + Enter 发送</span><button type="button" class="v2dp-btn primary" id="v2dpCommentSend">发表</button></div>' +
-          '<div class="v2dp-msg" id="v2dpCommentMsg"></div>' +
+      '<section class="detail-section comments-sec" data-v-b9c3591b="" id="detail-comments"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">评论<span class="sec-count" data-v-b9c3591b="" id="v2dpCommentCount">0</span></h2><button class="icon-add-btn" id="v2dpOpenCompose" type="button" aria-haspopup="dialog" title="发表新评论" aria-label="发表新评论">' + iconSvg('plus', 16) + '</button></div>' +
+        '<div class="comments-panel is-inline no-compose" id="v2dpCommentsPanel">' +
+          '<div class="bar" role="group" aria-label="评论排序" id="v2dpSort" style="display:none"><button type="button" data-sort="hot" aria-pressed="true">最热</button><button type="button" data-sort="new" aria-pressed="false">最新</button></div>' +
+          '<p class="notice" role="status" aria-live="polite" id="v2dpCommentMsg"></p>' +
+          '<ol class="list" id="v2dpCommentList"></ol>' +
+          '<p class="note" id="v2dpCommentNote">评论加载中…</p>' +
         '</div>' +
-        '<div class="v2dp-comment-list" id="v2dpCommentList"><div class="v2dp-loading">评论加载中…</div></div>' +
+        '<dialog class="dialog" id="v2dpComposeDialog" aria-labelledby="comment-compose-title"><div class="inner" data-v-03ae5cad=""><div class="top" data-v-03ae5cad=""><h2 id="comment-compose-title" data-v-03ae5cad="">发表新评论</h2><button class="close" id="v2dpComposeClose" type="button" aria-label="关闭" data-v-03ae5cad="">' + iconSvg('close', 16) + '</button></div>' +
+          '<form class="compose" id="v2dpComposeForm" data-v-03ae5cad=""><textarea id="v2dpCommentInput" rows="4" placeholder="发表评论…" aria-label="发表评论…" aria-describedby="comment-compose-rules" maxlength="2000" data-v-03ae5cad=""></textarea><input id="v2dpHp" class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" data-v-03ae5cad=""><div class="row" data-v-03ae5cad=""><small id="comment-compose-rules" data-v-03ae5cad="">友善交流，禁止发链接<span class="hover-only" data-v-03ae5cad=""> · Ctrl + Enter 发表</span></small></div><p class="error" id="v2dpComposeErr" data-v-03ae5cad=""></p><div class="actions" data-v-03ae5cad=""><button class="btn ghost" id="v2dpComposeCancel" type="button" data-v-03ae5cad="">取消</button><button class="btn primary" id="v2dpCommentSend" type="submit" disabled data-v-03ae5cad="">发表</button></div></form>' +
+        '</div></dialog>' +
       '</section>' +
       '<section class="detail-section" data-v-b9c3591b="" id="v2dpSimilarSec"><div class="sec-head" data-v-b9c3591b=""><h2 data-v-b9c3591b="">相似影片</h2><button class="sec-btn" data-v-b9c3591b="" type="button" id="v2dpSimilarAll">' + iconSvg('compass', 14) + '<span data-v-b9c3591b="">查看全部相似</span></button></div>' +
         '<div class="sim-grid" data-v-b9c3591b="" id="v2dpSimGrid">' + simHtml + '</div></section>' +
@@ -772,6 +807,12 @@
     root.innerHTML = html;
     Array.prototype.forEach.call(root.querySelectorAll('*'), function (el) {
       if (!el.hasAttribute('data-v-b9c3591b')) el.setAttribute('data-v-b9c3591b', '');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('#v2dpCommentsPanel, #v2dpCommentsPanel *'), function (el) {
+      el.setAttribute('data-v-f295bf24', '');
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('#v2dpComposeDialog, #v2dpComposeDialog *'), function (el) {
+      el.setAttribute('data-v-03ae5cad', '');
     });
     var galHost = document.getElementById('v2dpGallery');
     if (galHost) galHost.setAttribute('data-v-d9ad5bdf', '');
@@ -869,7 +910,7 @@
     if (window.v2syncFav) { try { window.v2syncFav(); } catch (e2) {} }
   }
 
-  // ---- comments ----
+  // ---- comments (original DOM structure, original /api/comments backend) ----
   var cState = { items: [], loading: true, error: '', sort: 'hot', posting: false, cooldown: 0, timer: null };
   var client = getClient();
 
@@ -881,11 +922,15 @@
     var topCount = document.getElementById('v2dpCmtCountHead');
     if (topCount) topCount.textContent = String(cState.items.length);
   }
-  function cMsg(text, kind) {
+  function cMsg(text) {
     var el = document.getElementById('v2dpCommentMsg');
-    if (!el) return;
-    el.textContent = text || '';
-    el.className = 'v2dp-msg' + (kind === 'err' ? ' err' : (kind === 'ok' ? ' ok' : ''));
+    if (el) el.textContent = text || '';
+  }
+  function cErr(text) {
+    var el = document.getElementById('v2dpComposeErr');
+    if (el) el.textContent = text || '';
+    var input = document.getElementById('v2dpCommentInput');
+    if (input) input.setAttribute('aria-invalid', text ? 'true' : 'false');
   }
   function sortComments() {
     var arr = cState.items.slice();
@@ -898,36 +943,50 @@
   }
   function commentHtml(c) {
     var mine = !!c.mine;
-    var who = mine ? '我' : ('访客 ' + String(c.client || '').slice(0, 4).toUpperCase());
-    var avatar = mine ? '我' : '访';
-    var likeOn = c.liked ? ' on' : '';
-    var body = esc(c.body || '').replace(/\n/g, '<br>');
-    return '<div class="v2dp-comment" data-id="' + esc(c.id) + '">' +
-      '<div class="v2dp-c-avatar">' + avatar + '</div>' +
-      '<div class="v2dp-c-main">' +
-        '<div class="v2dp-c-head"><b>' + esc(who) + '</b><span class="v2dp-c-time">' + esc(fmtDateTime(c.created_at)) + '</span>' + (mine ? '<span class="v2dp-c-time">我的评论</span>' : '') + '</div>' +
-        '<div class="v2dp-c-body">' + body + '</div>' +
-        '<div class="v2dp-c-actions">' +
-          '<button type="button" class="v2dp-c-act' + likeOn + '" data-act="like" data-id="' + esc(c.id) + '"' + (mine ? ' disabled' : '') + '>♡ 赞 <span>' + num(c.likes) + '</span></button>' +
-          (mine ? '<button type="button" class="v2dp-c-act danger" data-act="delete" data-id="' + esc(c.id) + '">删除</button>' : '') +
-        '</div>' +
-      '</div>' +
-    '</div>';
+    var uid = c.uid || c.client || String(c.id || '');
+    var name = String(c.authorName || '').trim();
+    if (!name) name = mine ? '我' : ('访客 ' + String(uid).slice(0, 4).toUpperCase());
+    var level = Number(c.authorLevel) || 0;
+    var lvl = level > 0 ? '<span class="lv-pill compact" title="Lv.' + level + '"><b>Lv.' + level + '</b></span>' : '';
+    var meTag = (mine && name !== '我') ? '<span class="me-tag">我</span>' : '';
+    var t = typeof c.created_at === 'number' ? c.created_at : Date.parse(String(c.created_at || ''));
+    var dt = !isNaN(t) ? new Date(t).toISOString() : '';
+    var body = esc(c.body || '');
+    var like;
+    if (mine) {
+      like = '<span class="like own" title="不能给自己点赞">' + iconSvg('thumbUp', 14) + '<span aria-hidden="true"></span><span class="sr-only">' + num(c.likes) + ' 赞</span></span>';
+    } else {
+      like = '<button class="like' + (c.liked ? ' on' : '') + '" type="button" data-act="like" data-id="' + esc(c.id) + '" aria-pressed="' + (c.liked ? 'true' : 'false') + '" aria-label="点赞（' + num(c.likes) + '）">' + iconSvg('thumbUp', 14) + '<span aria-hidden="true">' + (num(c.likes) || '') + '</span></button>';
+    }
+    return '<li class="' + (mine ? 'mine' : '') + '">' + avatarSvg(uid) +
+      '<div class="main"><p class="who"><b>' + esc(name) + '</b>' + lvl + meTag +
+      '<time class="" datetime="' + dt + '" title="' + esc(fmtDateTime(c.created_at)) + '">' + esc(fmtAgo(c.created_at)) + '</time></p>' +
+      '<p class="body">' + body + '</p></div>' + like + '</li>';
   }
   function renderComments() {
     var box = document.getElementById('v2dpCommentList');
+    var note = document.getElementById('v2dpCommentNote');
+    var bar = document.getElementById('v2dpSort');
     if (!box) return;
     cCount();
-    if (cState.loading) { box.innerHTML = '<div class="v2dp-loading">评论加载中…</div>'; return; }
-    if (cState.error) { box.innerHTML = '<div class="v2dp-c-error">' + esc(cState.error) + ' <button type="button" data-act="retry">重试</button></div>'; return; }
-    if (!cState.items.length) { box.innerHTML = '<div class="v2dp-empty">暂无评论，来发表第一条吧。</div>'; return; }
+    if (bar) bar.style.display = cState.items.length > 1 ? '' : 'none';
+    if (cState.loading) { box.innerHTML = ''; if (note) note.textContent = '评论加载中…'; return; }
+    if (cState.error) {
+      box.innerHTML = '';
+      if (note) note.innerHTML = esc(cState.error) + ' <button type="button" class="link" data-act="retry">重试</button>';
+      return;
+    }
+    if (!cState.items.length) { box.innerHTML = ''; if (note) note.textContent = '暂无评论，来发表第一条吧。'; return; }
+    if (note) note.textContent = '';
     box.innerHTML = sortComments().map(commentHtml).join('');
   }
   function syncSort() {
     var bar = document.getElementById('v2dpSort');
     if (!bar) return;
     Array.prototype.forEach.call(bar.querySelectorAll('button[data-sort]'), function (b) {
-      b.classList.toggle('on', b.getAttribute('data-sort') === cState.sort);
+      var on = b.getAttribute('data-sort') === cState.sort;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
   function loadComments() {
@@ -946,19 +1005,32 @@
       cState.loading = false; cState.error = '网络异常，评论加载失败，请稍后重试'; renderComments();
     });
   }
+  function openCompose() {
+    var dlg = document.getElementById('v2dpComposeDialog');
+    cErr('');
+    if (dlg) {
+      if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); }
+      else dlg.setAttribute('open', '');
+    }
+    setTimeout(function () { try { var input = document.getElementById('v2dpCommentInput'); if (input) input.focus(); } catch (e) {} }, 30);
+    updateCompose();
+  }
+  function closeCompose() {
+    var dlg = document.getElementById('v2dpComposeDialog');
+    if (!dlg) return;
+    if (typeof dlg.close === 'function' && dlg.open) { try { dlg.close(); } catch (e) {} }
+    else dlg.removeAttribute('open');
+  }
   function updateCompose() {
     var input = document.getElementById('v2dpCommentInput');
-    var hint = document.getElementById('v2dpCommentHint');
     var send = document.getElementById('v2dpCommentSend');
-    if (!input || !hint || !send) return;
+    if (!input || !send) return;
     var n = input.value.length;
-    hint.textContent = n + ' / 500 · Ctrl + Enter 发送';
-    if (cState.cooldown > 0) {
-      send.disabled = true; send.textContent = cState.cooldown + ' 秒后重试';
-    } else {
-      send.disabled = cState.posting || !input.value.trim() || n > 500;
-      send.textContent = cState.posting ? '发表中…' : '发表';
-    }
+    var err = document.getElementById('v2dpComposeErr');
+    if (err && /最多 500/.test(err.textContent || '')) cErr(n > 500 ? '评论最多 500 字' : '');
+    if (n > 500) cErr('评论最多 500 字');
+    if (cState.cooldown > 0) { send.disabled = true; send.textContent = cState.cooldown + ' 秒后重试'; }
+    else { send.disabled = cState.posting || !input.value.trim() || n > 500; send.textContent = cState.posting ? '发表中…' : '发表'; }
   }
   function startCooldown(sec) {
     cState.cooldown = Math.max(1, Math.min(600, Math.ceil(num(sec) || 60)));
@@ -976,10 +1048,10 @@
     var hp = document.getElementById('v2dpHp');
     if (!input) return;
     var text = String(input.value || '').replace(/\r\n/g, '\n').trim();
-    if (!text) { cMsg('评论内容不能为空', 'err'); input.focus(); return; }
-    if (text.length > 500) { cMsg('评论最多 500 字', 'err'); return; }
-    if (/(https?:\/\/|www\.|magnet:|ed2k:|thunder:\/\/|115\.com)/i.test(text)) { cMsg('评论里不能包含链接，分享资源请用「提交资源」', 'err'); return; }
-    cState.posting = true; cMsg('', ''); updateCompose();
+    if (!text) { cErr('评论内容不能为空'); input.focus(); return; }
+    if (text.length > 500) { cErr('评论最多 500 字'); return; }
+    if (/(https?:\/\/|www\.|magnet:|ed2k:|thunder:\/\/|115\.com)/i.test(text)) { cErr('评论里不能包含链接，分享资源请用「提交资源」'); return; }
+    cState.posting = true; cErr(''); updateCompose();
     api('/api/comments', { method: 'POST', body: { code: routeCode, body: text, client: client, hp: hp ? hp.value : '' } }).then(function (res) {
       cState.posting = false;
       if (res && res.ok && res.data && res.data.item) {
@@ -988,23 +1060,26 @@
         item.mine = true; item.liked = false;
         cState.items.unshift(item);
         cState.sort = 'new'; syncSort();
-        input.value = ''; updateCompose();
-        cMsg('评论已发表', 'ok'); toast('评论已发表');
+        input.value = ''; updateCompose(); cErr('');
         renderComments();
+        closeCompose();
+        toast('评论已发表');
+        var box = document.getElementById('v2dpCommentList');
+        if (box) { try { box.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
       } else {
         var reason = res && res.reason;
         if (reason === 'cooldown') {
           startCooldown((res && (res.retryAfter || res.retry_after)) || 60);
-          cMsg('发表太频繁了，请稍后再试', 'err');
+          cErr('发表太频繁了，请稍后再试');
         } else if (reason === 'missing code or body') {
-          cMsg('评论内容不能为空', 'err');
+          cErr('评论内容不能为空');
         } else {
-          cMsg('发表失败：' + (reason || '请稍后再试'), 'err');
+          cErr('发表失败：' + (reason || '请稍后再试'));
         }
         updateCompose();
       }
     }).catch(function () {
-      cState.posting = false; updateCompose(); cMsg('网络异常，发表失败，请稍后再试', 'err');
+      cState.posting = false; updateCompose(); cErr('网络异常，发表失败，请稍后再试');
     });
   }
   function likeComment(id, btn) {
@@ -1029,7 +1104,6 @@
     api('/api/comments/delete', { method: 'POST', body: { id: String(id), client: client } }).then(function (res) {
       if (res && res.ok) {
         cState.items = cState.items.filter(function (x) { return String(x.id) !== String(id); });
-        cMsg('评论已删除', 'ok');
         renderComments(); toast('已删除评论');
       } else {
         toast('删除失败：' + ((res && res.reason) || '请稍后再试'));
@@ -1040,20 +1114,33 @@
     var input = document.getElementById('v2dpCommentInput');
     var send = document.getElementById('v2dpCommentSend');
     var list = document.getElementById('v2dpCommentList');
+    var note = document.getElementById('v2dpCommentNote');
     var sort = document.getElementById('v2dpSort');
+    var dlg = document.getElementById('v2dpComposeDialog');
+    var form = document.getElementById('v2dpComposeForm');
+    var openBtn = document.getElementById('v2dpOpenCompose');
+    var closeBtn = document.getElementById('v2dpComposeClose');
+    var cancelBtn = document.getElementById('v2dpComposeCancel');
     if (!input || !send || !list) return;
+    if (openBtn) openBtn.addEventListener('click', openCompose);
+    if (closeBtn) closeBtn.addEventListener('click', closeCompose);
+    if (cancelBtn) cancelBtn.addEventListener('click', closeCompose);
+    if (dlg) dlg.addEventListener('click', function (e) { if (e.target === dlg) closeCompose(); });
+    if (form) form.addEventListener('submit', function (e) { e.preventDefault(); postComment(); });
     input.addEventListener('input', updateCompose);
     input.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.keyCode === 13)) { e.preventDefault(); postComment(); }
     });
-    send.addEventListener('click', function (e) { e.preventDefault(); postComment(); });
     list.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button[data-act]') : null;
       if (!b) return;
       var act = b.getAttribute('data-act');
-      if (act === 'retry') { loadComments(); return; }
       if (act === 'like') { likeComment(b.getAttribute('data-id'), b); return; }
       if (act === 'delete') { deleteComment(b.getAttribute('data-id')); return; }
+    });
+    if (note) note.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button[data-act="retry"]') : null;
+      if (b) loadComments();
     });
     if (sort) sort.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('button[data-sort]') : null;
