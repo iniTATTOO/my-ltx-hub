@@ -12,25 +12,69 @@
     if (b >= 1048576) return (b / 1048576).toFixed(0) + 'M';
     return (b / 1024).toFixed(0) + 'K';
   }
+  function iconSvg(name, size, fill) {
+    return '<svg data-v-225cf96a="" data-v-3de91808="" class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="' + (fill ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use data-v-225cf96a="" href="#i-' + name + '"></use></svg>';
+  }
+  function clockSvg() {
+    return '<svg data-v-225cf96a="" data-v-a23912e4="" class="icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use data-v-225cf96a="" href="#i-clock"></use></svg>';
+  }
+  function fmtVotes(n) {
+    n = Number(n) || 0;
+    if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + 'w';
+    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  }
   function cardHtml(it) {
     var cover = it.cover || '';
     var title = it.title_zh || it.title || it.code || '';
-    var actorsTxt = (it.actors || []).join('、');
-    var meta = [actorsTxt, it.date || ''].filter(Boolean).join(' · ');
-    var score = typeof it.score === 'number' ? it.score.toFixed(2) : esc(it.score);
-    var code = esc(it.code);
-    var detailHref = '/movie/' + encodeURIComponent(it.code || '');
+    var actors = (it.actors || []).map(String).filter(Boolean);
+    var actorsTxt = actors.join('、');
+    var codeRaw = String(it.code || '');
+    var code = esc(codeRaw);
+    var dash = codeRaw.lastIndexOf('-');
+    var prefix = dash > 0 ? codeRaw.slice(0, dash) : codeRaw;
+    var num = dash > 0 ? codeRaw.slice(dash + 1) : '';
+    var detailHref = '/movie/' + encodeURIComponent(codeRaw);
+    var score = typeof it.score === 'number' ? it.score.toFixed(2) : esc(it.score || '');
+    var votes = Number(it.votes) || 0;
+    var raw = it.rawScore;
+    var rawTxt = (typeof raw === 'number') ? raw.toFixed(2) : (raw != null ? String(raw) : score);
+    var commentsN = Array.isArray(it.comments) ? it.comments.length : (Number(it.comments) || 0);
+    var lists = it.lists || 0;
+    var listsN = Array.isArray(lists) ? lists.length : (Number(lists) || 0);
+    var scoreTip = '综合分结合人数、入库时间、状态、评论热度与片单收录（待确认降权）。javdb 原始 ' + rawTxt + ' 分（' + votes + ' 人）';
+    if (commentsN) scoreTip += '；' + commentsN + ' 人评论';
+    if (listsN) scoreTip += '；' + listsN + ' 人加入片单';
+    var scoreHtml = '<span data-v-3de91808="" class="score" title="' + esc(scoreTip) + '">' + iconSvg('star', 11, true) + '<span data-v-3de91808="" class="sr-only">评分</span>' + esc(score) + '<small data-v-3de91808="">' + esc(fmtVotes(votes)) + (votes ? '<span data-v-3de91808="" class="sr-only"> (' + votes + ' 人评价)</span>' : '') + '</small></span>';
+    var tags = '';
+    for (var ai = 0; ai < actors.length; ai++) {
+      var a = esc(actors[ai]);
+      tags += '<span data-v-3de91808="" class="tag" data-tag="' + a + '"><button data-v-3de91808="" class="tag-name" lang="ja" type="button" title="' + a + '" data-actor="' + a + '" onclick="filterActor(this);return false">' + a + '</button><button data-v-3de91808="" class="tag-block" type="button" aria-pressed="false" title="屏蔽 ' + a + '" aria-label="屏蔽 ' + a + '" onclick="v2tagBlock(event,this)">' + iconSvg('ban', 12) + '</button><button data-v-3de91808="" class="tag-fav" type="button" aria-pressed="false" title="收藏 ' + a + '" aria-label="收藏 ' + a + '" onclick="v2tagFav(event,this)">' + iconSvg('star', 12) + '</button></span>';
+    }
+    var cmt = commentsN ? '<button data-v-3de91808="" class="cmt" type="button" title="' + commentsN + ' 条评论" aria-label="' + commentsN + ' 条评论" onclick="location.href=\'' + detailHref + '\'">' + iconSvg('message', 12) + '<span data-v-3de91808="">' + commentsN + '</span></button>' : '';
+    var added = Number(it.added_at) || 0;
+    var addedIso = added ? new Date(added).toISOString() : '';
+    var timeHtml = added ? '<time data-v-a23912e4="" data-v-3de91808="" class="compact added" data-ts="' + added + '" datetime="' + esc(addedIso) + '" data-tip="入库时间">' + clockSvg() + '<span data-v-a23912e4="" class="v2added" data-ts="' + added + '" aria-hidden="true"></span><span data-v-a23912e4="" class="sr-only v2added-sr"></span></time>' : '';
+    var detailLink = it.url ? '<a data-v-3de91808="" class="detail" href="' + esc(it.url) + '" target="_blank" rel="noopener noreferrer" title="打开 javdb 详情" aria-label="在 javdb 打开 ' + code + '">' + iconSvg('external', 13) + '</a>' : '';
+    var subtitle = it.subtitle ? '<a data-v-3de91808="" class="subtitle" href="' + esc(it.subtitle) + '" target="_blank" rel="noopener noreferrer" download="" title="下载中文字幕（subtitlecat，多为机翻）" aria-label="下载 ' + code + ' 中文字幕" onclick="event.stopPropagation()">字</a>' : '';
+    var metaTitle = [it.date || '', it.maker || ''].filter(Boolean).join(' · ');
+    var metaHtml = '<span data-v-3de91808="" class="meta-wrap"><span data-v-3de91808="" class="meta" title="' + esc(metaTitle) + '">';
+    if (it.date) metaHtml += '<span data-v-3de91808="" class="date">' + esc(it.date) + '</span>';
+    if (it.date && it.maker) metaHtml += '<span data-v-3de91808="" class="sep" aria-hidden="true">·</span>';
+    if (it.maker) metaHtml += '<button data-v-3de91808="" class="maker" lang="ja" type="button" title="筛选片商：' + esc(it.maker) + '" aria-label="筛选片商：' + esc(it.maker) + '" onclick="v2makerFilter(event,this)">' + esc(it.maker) + '</button>';
+    metaHtml += '</span></span>';
+    var subRow = '<div data-v-3de91808="" class="sub">' + metaHtml + subtitle + '</div>';
+    var tools = '<div data-v-3de91808="" class="tools">' +
+      '<button data-v-3de91808="" class="tool want" type="button" aria-pressed="false" title="加入收藏" aria-label="加入收藏: ' + code + '" onclick="v2fav(event,this)">' + iconSvg('heart', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool eye" type="button" title="查看截图" aria-label="查看 ' + code + ' 截图" onclick="v2openShots(event,this)">' + iconSvg('eye', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool list-pick" type="button" aria-haspopup="dialog" title="添加到片单" aria-label="添加到片单: ' + code + '">' + iconSvg('listPlus', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool similar-btn" type="button" aria-haspopup="dialog" title="相似影片" aria-label="查看 ' + code + ' 的相似影片">' + iconSvg('compass', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool dismiss-btn" type="button" title="不感兴趣" aria-label="对 ' + code + ' 不感兴趣">' + iconSvg('ban', 15) + '</button>' +
+      '</div>';
     var link = it.link || '';
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
     var sz = sizeStr(it.size);
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
-    var sub = it.subtitle ? '<a class="v2sub" href="' + esc(it.subtitle) + '" target="_blank" rel="noopener" title="下载中文字幕" onclick="event.stopPropagation()">字</a>' : '';
-    var added = Number(it.added_at) || 0;
-    var commentsN = Array.isArray(it.comments) ? it.comments.length : (Number(it.comments) || 0);
-    var extra = '<span class="v2added" data-ts="' + added + '"></span>';
-    if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
-    extra += '<span class="v2dlink"><a href="' + detailHref + '">详情</a></span>';
-    extra += '<span class="v2dlink"><a href="#" class="v2wantlnk" onclick="v2want(event,this);return false">＋ 想看</a></span>';
     var act;
     if (link) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
@@ -39,18 +83,19 @@
     } else {
       act = '<span class="ssr-act-ph">暂无链接</span>';
     }
-    return '<article class="ssr-card v2card" data-code="' + code + '" data-pending="' + (it.pending ? 1 : 0) +
-      '" data-added="' + (Number(it.added_at) || 0) + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
-      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) +
+    return '<article data-v-3de91808="" data-v-8a2a0759="" class="card clickable ssr-card v2card" data-code="' + code + '" data-pending="' + (it.pending ? 1 : 0) +
+      '" data-added="' + added + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
+      '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) + '" data-shot="' + esc(it.shot || '') +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
       '" data-size="' + (Number(it.size) || 0) + '" data-comments="' + commentsN + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
-      '<a class="v2cover" href="' + detailHref + '"><div class="ssr-thumb"><img src="' + esc(cover) +
-      '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
-      '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
+      '<div data-v-3de91808="" class="cover"><div data-v-3de91808="" class="ph" aria-hidden="true"><span data-v-3de91808="">' + esc(prefix) + '</span><b data-v-3de91808="">' + esc(num) + '</b></div>' +
+      '<a data-v-3de91808="" class="cover-btn v2cover" href="' + detailHref + '" aria-label="查看 ' + code + ' 详情"><img data-v-3de91808="" loading="lazy" decoding="async" src="' + esc(cover) + '" alt="' + esc(code) + '" referrerpolicy="no-referrer" class="in"></a>' +
+      '<button data-v-3de91808="" class="code" type="button" title="复制番号" aria-label="复制番号 ' + code + '" onclick="v2copyCode(this,event)"><span data-v-3de91808="">' + code + '</span>' + iconSvg('copy', 11) + '</button>' +
+      tools + scoreHtml + '</div>' +
       '<button class="v2selbox" type="button" aria-label="选择 ' + code + '" onclick="v2selToggle(event,this.closest(\'.v2card\'))"></button>' +
-      '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
-      sub + '<div class="ssr-body"><h2 class="ssr-title" title="查看详情"><a class="v2titlelink" href="' + detailHref + '" style="color:inherit;text-decoration:none">' + esc(title) + '</a></h2><div class="ssr-meta">' + esc(meta) +
-      '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
+      '<div data-v-3de91808="" class="body"><h3 data-v-3de91808="" class="title" lang="ja" title="' + esc(title) + '"><a data-v-3de91808="" class="title-btn v2titlelink" href="' + detailHref + '" aria-label="查看 ' + code + ' 详情">' + esc(title) + '</a></h3>' +
+      '<div data-v-3de91808="" class="who"><div data-v-3de91808="" class="tags">' + tags + '</div>' + cmt + timeHtml + detailLink + '</div>' + subRow +
+      '<div class="ssr-acts">' + act + '</div></div></article>';
   }
   window.v2cardHtml = cardHtml;
   (async function () {
@@ -126,11 +171,11 @@
     var f = new Set();
     try { var a = JSON.parse(localStorage.getItem('v2.favs') || '[]'); if (Array.isArray(a)) f = new Set(a); } catch (e) {}
     document.querySelectorAll('.v2card').forEach(function (c) {
-      var b = c.querySelector('.v2heart');
+      var b = c.querySelector('.tool.want');
       if (!b) return;
       var on = f.has(c.dataset.code);
       b.classList.toggle('on', on);
-      b.textContent = on ? '♥' : '♡';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.title = on ? '取消收藏' : '加入收藏';
       b.setAttribute('aria-label', (on ? '取消收藏: ' : '加入收藏: ') + c.dataset.code);
     });
@@ -168,6 +213,76 @@
     if (window.__v2state && window.__v2state.view === 'want' && window.__v2apply) window.__v2apply();
     if (window.toast) window.toast((on ? '已加入想看：' : '已移出想看：') + card.dataset.code);
   };
+})();
+
+/* original card controls: copy code, screenshots, actor tag actions, maker filter */
+(function () {
+  window.v2copyCode = function (btn, ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    var code = card ? (card.dataset.code || '') : '';
+    if (!code) return;
+    function done() {
+      if (!btn) return;
+      btn.classList.add('done');
+      setTimeout(function () { btn.classList.remove('done'); }, 1200);
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, function () { window.prompt('复制番号：', code); });
+      else window.prompt('复制番号：', code);
+    } catch (e) { window.prompt('复制番号：', code); }
+    if (window.toast) window.toast('已复制番号 ' + code);
+  };
+  window.v2openShots = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    if (!card) return;
+    var shot = card.getAttribute('data-shot') || '';
+    if (!shot) {
+      location.href = '/movie/' + encodeURIComponent(card.dataset.code || '');
+      return;
+    }
+    var old = document.getElementById('v2shotView'); if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'v2shotView';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.9);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:36px 16px;cursor:zoom-out';
+    var img = document.createElement('img');
+    img.src = shot;
+    img.alt = (card.dataset.code || '') + ' 截图';
+    img.style.cssText = 'max-width:min(1000px,100%);height:auto;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.6);display:block';
+    ov.appendChild(img);
+    ov.addEventListener('click', function () { ov.remove(); });
+    document.body.appendChild(ov);
+  };
+  window.v2tagFav = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var tag = btn && btn.closest ? btn.closest('.tag') : null; if (!tag) return;
+    var on = tag.classList.toggle('fav');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    var nm = tag.querySelector('.tag-name'); if (window.toast) window.toast((on ? '已收藏女优：' : '已取消收藏女优：') + (nm ? nm.textContent : ''));
+  };
+  window.v2tagBlock = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var tag = btn && btn.closest ? btn.closest('.tag') : null; if (!tag) return;
+    var on = tag.classList.toggle('blocked');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    var nm = tag.querySelector('.tag-name'); if (window.toast) window.toast((on ? '已标记屏蔽女优：' : '已取消屏蔽女优：') + (nm ? nm.textContent : ''));
+  };
+  window.v2makerFilter = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var m = btn ? String(btn.textContent || '').trim() : '';
+    var q = document.getElementById('v2q'); if (q) q.value = m;
+    if (window.v2search) window.v2search(m);
+    try { window.scrollTo(0, 0); } catch (e) {}
+  };
+  document.addEventListener('click', function (e) {
+    if (document.documentElement.getAttribute('data-v2select') === '1') return;
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('a,button')) return;
+    var card = t.closest('.v2card'); if (!card) return;
+    var code = card.dataset.code || ''; if (code) location.href = '/movie/' + encodeURIComponent(code);
+  });
 })();
 
 /* v2 top chrome: mirror the hydrated original header icon nav; links go to the full app. */
@@ -379,29 +494,30 @@
     var cards = document.querySelectorAll('.v2card');
     var now = Date.now();
     var addedOn = !!P.addedTime, linksOn = !!P.detailLinks, subOn = !!P.subtitleBadge;
-    var as = document.querySelectorAll('.v2added');
+    var as = document.querySelectorAll('.v2card time.added');
     for (var ai = 0; ai < as.length; ai++) {
-      var ae = as[ai];
-      if (!addedOn) { ae.style.display = 'none'; continue; }
-      ae.style.display = '';
-      if (!ae.textContent) {
-        var ts = +ae.getAttribute('data-ts') || 0, ag = '';
-        if (ts) {
-          var sec = Math.max(0, (now - ts) / 1000);
-          if (sec < 3600) ag = Math.max(1, Math.round(sec / 60)) + ' 分钟前';
-          else if (sec < 86400) ag = Math.round(sec / 3600) + ' 小时前';
-          else if (sec < 2592000) ag = Math.round(sec / 86400) + ' 天前';
-          else { var dt = new Date(ts); ag = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); }
-        }
-        ae.textContent = ag ? '入库 ' + ag : '';
+      var te = as[ai];
+      var ae = te.querySelector('.v2added') || te;
+      if (!addedOn) { te.style.display = 'none'; continue; }
+      te.style.display = '';
+      var ts = +ae.getAttribute('data-ts') || +te.getAttribute('data-ts') || 0, short = '', full = '';
+      if (ts) {
+        var sec = Math.max(0, (now - ts) / 1000);
+        if (sec < 3600) { var n1 = Math.max(1, Math.round(sec / 60)); short = n1 + 'm'; full = n1 + ' 分钟前入库'; }
+        else if (sec < 86400) { var n2 = Math.round(sec / 3600); short = n2 + 'h'; full = n2 + ' 小时前入库'; }
+        else if (sec < 2592000) { var n3 = Math.round(sec / 86400); short = n3 + 'd'; full = n3 + ' 天前入库'; }
+        else { var dt = new Date(ts); short = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); full = short + ' 入库'; }
       }
+      if (ae.textContent !== short) ae.textContent = short;
+      var sr = te.querySelector('.v2added-sr'); if (sr) sr.textContent = full;
+      if (full) te.setAttribute('data-tip', full);
     }
-    var dl = document.querySelectorAll('.v2dlink'); for (var di = 0; di < dl.length; di++) dl[di].style.display = linksOn ? '' : 'none';
-    var sb = document.querySelectorAll('.v2sub'); for (var si = 0; si < sb.length; si++) sb[si].style.display = subOn ? '' : 'none';
+    var dl = document.querySelectorAll('.v2card .detail'); for (var di = 0; di < dl.length; di++) dl[di].style.display = linksOn ? '' : 'none';
+    var sb = document.querySelectorAll('.v2card .subtitle'); for (var si = 0; si < sb.length; si++) sb[si].style.display = subOn ? '' : 'none';
     for (var i = 0; i < cards.length; i++) {
-      var c = cards[i]; var h = c.querySelector('.ssr-title');
+      var c = cards[i]; c.classList.toggle('landscape', P.cover === 'landscape'); var h = c.querySelector('.title');
       if (h) { var t = (P.origTitle ? c.dataset.orig : c.dataset.zh) || c.dataset.title || ''; var ha = h.querySelector('a.v2titlelink') || h; if (ha.textContent !== t) ha.textContent = t; }
-      var im = c.querySelector('.ssr-thumb img');
+      var im = c.querySelector('.cover img');
       if (im) {
         if (!im.getAttribute('data-jdb')) im.setAttribute('data-jdb', im.getAttribute('src') || '');
         var baseSrc = im.getAttribute('data-jdb') || '';
@@ -1738,9 +1854,9 @@
       c.dataset.search = [it.code, it.title, it.title_zh, (it.actors || []).join('、'), it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
     } catch (e) {}
     var P = window.v2readPrefs ? window.v2readPrefs() : {};
-    var h = c.querySelector('.ssr-title');
+    var h = c.querySelector('.title .v2titlelink') || c.querySelector('.title');
     if (h) { var t = P.origTitle ? (it.title || c.dataset.title || '') : zh; if (h.textContent !== t) h.textContent = t; }
-    var im = c.querySelector('.ssr-thumb img');
+    var im = c.querySelector('.cover img');
     if (im) im.alt = (it.code || '') + ' ' + zh;
   }
   function collect(cards) {
