@@ -49,6 +49,7 @@
       sub + '<div class="ssr-body"><h2 class="ssr-title" style="cursor:pointer" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code)" title="查看详情">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
       '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
+  window.v2cardHtml = cardHtml;
   (async function () {
     try {
       if (location.protocol === 'file:') return;
@@ -56,13 +57,14 @@
       if (!r.ok) throw new Error('manifest ' + r.status);
       var man = await r.json();
       var arr = [];
-      for (var i = 0; i < man.chunks.length; i++) {
-        var cu = man.chunks[i].u;
-        var cr = await fetch(cu + (cu.indexOf('?') < 0 ? '?' : '&') + 'v=' + encodeURIComponent(man.updated_at || Date.now()), { cache: 'no-store' });
-        if (!cr.ok) throw new Error('chunk ' + i + ' ' + cr.status);
-        var cj = await cr.json();
-        if (cj && cj.items) arr = arr.concat(cj.items);
-      }
+      var chunkLists = await Promise.all(man.chunks.map(function (ch, ci) {
+        var cu = ch.u;
+        return fetch(cu + (cu.indexOf('?') < 0 ? '?' : '&') + 'v=' + encodeURIComponent(man.updated_at || Date.now()), { cache: 'no-store' }).then(function (cr) {
+          if (!cr.ok) throw new Error('chunk ' + ci + ' ' + cr.status);
+          return cr.json();
+        }).then(function (cj) { return (cj && cj.items) ? cj.items : []; });
+      }));
+      for (var ci = 0; ci < chunkLists.length; ci++) arr = arr.concat(chunkLists[ci]);
       try {
         var trm = JSON.parse(localStorage.getItem('v2.trans') || '{}');
         for (var tmi = 0; tmi < arr.length; tmi++) {
@@ -70,19 +72,16 @@
           if (tmv) arr[tmi].title_zh = tmv;
         }
       } catch (e) {}
-      window.__v2items = arr; window.__v2man = man;
+      window.__v2items = arr; window.__v2man = man; window.__v2ready = true;
       var grid = document.getElementById('grid');
       if (!grid) return;
-      grid.innerHTML = arr.map(cardHtml).join('');
-      if (window.v2syncFav) window.v2syncFav();
-      if (window.v2syncWant) window.v2syncWant();
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
       if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
-      if (window.v2applyPrefs) { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
+      else { grid.innerHTML = arr.map(cardHtml).join(''); if (window.v2syncFav) window.v2syncFav(); if (window.v2syncWant) window.v2syncWant(); if (window.v2applyPrefs) window.v2applyPrefs(); }
     } catch (e) {
       var note = document.querySelector('.v2note');
       if (note) note.textContent = '加载全部数据失败：' + e.message + '（刷新重试）';
@@ -356,7 +355,7 @@
   window.v2quick = function (btn) {
     var k = btn && btn.dataset ? btn.dataset.q : '';
     if (k === 'filter') { var fi = document.querySelector('.v2side-filter'); if (fi) { fi.focus(); fi.scrollIntoView({ block: 'center' }); } if (window.toast) toast('在左侧「筛选女优…」或上方搜索框查找作品'); return; }
-    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn && stt.subOnly); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
+    if (k === 'sub') { var stt = window.__v2state || {}; stt.subOnly = !stt.subOnly; stt.page = 1; stt.limit = 60; var nn = window.__v2apply ? window.__v2apply() : 0; document.querySelectorAll('.v2qq').forEach(function (b) { b.classList.toggle('on', b === btn && stt.subOnly); }); if (window.toast) toast(stt.subOnly ? ('只看有字幕：' + nn + ' 部') : ('已取消字幕筛选：' + nn + ' 部')); return; }
     if (k === 'multi') { if (window.toast) toast('多选批量操作还在开发中，先用搜索 / 左侧女优筛选'); return; }
     if (k === 'score' || k === 'hot' || k === 'random') window.v2sortCards(k);
     else if (k === 'recommend') window.v2sortCards('rank');
@@ -383,25 +382,39 @@
     });
   };
   window.v2sortCards = function (mode) {
-    var grid = document.getElementById('grid'); if (!grid) return;
-    var cards = Array.prototype.slice.call(grid.querySelectorAll('.v2card')); if (cards.length < 2) return;
-    if (!window.__v2orig || window.__v2orig.length !== cards.length) {
-      window.__v2orig = cards.slice(); window.__v2rank = new Map();
-      for (var i = 0; i < cards.length; i++) window.__v2rank.set(cards[i], i);
+    mode = mode || 'rank';
+    window.__v2sort = mode;
+    if (!window.__v2items || !window.__v2items.length) {
+      var grid = document.getElementById('grid'); if (!grid) return;
+      var cards = Array.prototype.slice.call(grid.querySelectorAll('.v2card')); if (cards.length < 2) return;
+      if (!window.__v2orig || window.__v2orig.length !== cards.length) {
+        window.__v2orig = cards.slice(); window.__v2rank = new Map();
+        for (var i = 0; i < cards.length; i++) window.__v2rank.set(cards[i], i);
+      }
+      var num = function (c, k) { return parseFloat(c.dataset[k]) || 0; };
+      if (mode === 'rank') cards.sort(function (a, b) { return window.__v2rank.get(a) - window.__v2rank.get(b); });
+      else if (mode === 'score') cards.sort(function (a, b) { return num(b, 'score') - num(a, 'score') || num(b, 'votes') - num(a, 'votes'); });
+      else if (mode === 'hot') cards.sort(function (a, b) { return num(b, 'votes') - num(a, 'votes') || num(b, 'score') - num(a, 'score'); });
+      else if (mode === 'date') cards.sort(function (a, b) { return (b.dataset.date || '').localeCompare(a.dataset.date || ''); });
+      else if (mode === 'added') cards.sort(function (a, b) { return num(b, 'added') - num(a, 'added'); });
+      else if (mode === 'size') cards.sort(function (a, b) { return num(b, 'size') - num(a, 'size'); });
+      else if (mode === 'code') cards.sort(function (a, b) { return (a.dataset.code || '').localeCompare(b.dataset.code || ''); });
+      else if (mode === 'random') { for (var i2 = cards.length - 1; i2 > 0; i2--) { var j = Math.floor(Math.random() * (i2 + 1)); var t = cards[i2]; cards[i2] = cards[j]; cards[j] = t; } }
+      var frag = document.createDocumentFragment();
+      cards.forEach(function (c) { frag.appendChild(c); });
+      grid.appendChild(frag);
+      if (window.__v2state) window.__v2state.page = 1;
+      if (window.__v2apply) window.__v2apply();
+      if (window.toast && (mode === 'score' || mode === 'hot' || mode === 'random')) toast(({ score: '评分', hot: '热门', random: '随机' }[mode] || '排序') + '：已重新排序');
+      return;
     }
-    var num = function (c, k) { return parseFloat(c.dataset[k]) || 0; };
-    if (mode === 'rank') cards.sort(function (a, b) { return window.__v2rank.get(a) - window.__v2rank.get(b); });
-    else if (mode === 'score') cards.sort(function (a, b) { return num(b, 'score') - num(a, 'score') || num(b, 'votes') - num(a, 'votes'); });
-    else if (mode === 'hot') cards.sort(function (a, b) { return num(b, 'votes') - num(a, 'votes') || num(b, 'score') - num(a, 'score'); });
-    else if (mode === 'date') cards.sort(function (a, b) { return (b.dataset.date || '').localeCompare(a.dataset.date || ''); });
-    else if (mode === 'added') cards.sort(function (a, b) { return num(b, 'added') - num(a, 'added'); });
-    else if (mode === 'size') cards.sort(function (a, b) { return num(b, 'size') - num(a, 'size'); });
-    else if (mode === 'code') cards.sort(function (a, b) { return (a.dataset.code || '').localeCompare(b.dataset.code || ''); });
-    else if (mode === 'random') { for (var i2 = cards.length - 1; i2 > 0; i2--) { var j = Math.floor(Math.random() * (i2 + 1)); var t = cards[i2]; cards[i2] = cards[j]; cards[j] = t; } }
-    var frag = document.createDocumentFragment();
-    cards.forEach(function (c) { frag.appendChild(c); });
-    grid.appendChild(frag);
-    if (window.__v2state) window.__v2state.page = 1;
+    if (mode === 'random') {
+      var codes = window.__v2items.map(function (it) { return it.code; });
+      for (var ri = codes.length - 1; ri > 0; ri--) { var rj = Math.floor(Math.random() * (ri + 1)); var rt = codes[ri]; codes[ri] = codes[rj]; codes[rj] = rt; }
+      window.__v2rand = {};
+      for (var rk = 0; rk < codes.length; rk++) window.__v2rand[codes[rk]] = rk;
+    }
+    if (window.__v2state) { window.__v2state.page = 1; window.__v2state.limit = 60; }
     if (window.__v2apply) window.__v2apply();
     if (window.toast && (mode === 'score' || mode === 'hot' || mode === 'random')) toast(({ score: '评分', hot: '热门', random: '随机' }[mode] || '排序') + '：已重新排序');
   };
@@ -1055,7 +1068,10 @@
     var c = document.querySelector(sel);
     if (!c) return;
     c.dataset.zh = zh;
-    try { c.dataset.search = (c.dataset.search || '') + ' ' + zh.toLowerCase(); } catch (e) {}
+    c.dataset.title = zh;
+    try {
+      c.dataset.search = [it.code, it.title, it.title_zh, (it.actors || []).join('、'), it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
+    } catch (e) {}
     var P = window.v2readPrefs ? window.v2readPrefs() : {};
     var h = c.querySelector('.ssr-title');
     if (h) { var t = P.origTitle ? (it.title || c.dataset.title || '') : zh; if (h.textContent !== t) h.textContent = t; }
@@ -1064,6 +1080,10 @@
   }
   window.v2translatePage = function (btn) {
     if (!btn || btn.dataset.busy === '1') return;
+    if (!window.__v2items || !window.__v2items.length) {
+      if (window.toast) toast('数据还在加载中，请稍等几秒再点翻译');
+      return;
+    }
     var cards = Array.prototype.slice.call(document.querySelectorAll('.v2card'));
     var vis = cards.filter(function (c) {
       if (!c.offsetParent) return false;
