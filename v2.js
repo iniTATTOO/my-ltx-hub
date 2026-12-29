@@ -264,19 +264,21 @@
   window.v2loadDmmMap = function () {
     if (window.__v2dmmMap) return Promise.resolve(window.__v2dmmMap);
     if (window.__v2dmmPromise) return window.__v2dmmPromise;
+    if (window.__v2dmmFailed) return Promise.resolve(null);
     window.__v2dmmPromise = fetch('/data/dmm-cover-map.json?v=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('dmm map ' + r.status); return r.json(); })
       .then(function (j) { window.__v2dmmMap = j.map || j; return window.__v2dmmMap; })
-      .catch(function () { window.__v2dmmPromise = null; return null; });
+      .catch(function () { window.__v2dmmPromise = null; window.__v2dmmFailed = true; return null; });
     return window.__v2dmmPromise;
   };
   window.v2loadJbMap = function () {
     if (window.__v2jbMap) return Promise.resolve(window.__v2jbMap);
     if (window.__v2jbPromise) return window.__v2jbPromise;
+    if (window.__v2jbFailed) return Promise.resolve(null);
     window.__v2jbPromise = fetch('/data/jb-cover-map.json?v=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('jb map ' + r.status); return r.json(); })
       .then(function (j) { window.__v2jbMap = j.map || j; return window.__v2jbMap; })
-      .catch(function () { window.__v2jbPromise = null; return null; });
+      .catch(function () { window.__v2jbPromise = null; window.__v2jbFailed = true; return null; });
     return window.__v2jbPromise;
   };
   window.v2coverUrl = function (it, w) {
@@ -294,7 +296,9 @@
   };
   window.v2applyPrefs = function () {
     var P = window.v2readPrefs();
-    if (P.dmmCover && (!window.__v2dmmMap || !window.__v2jbMap)) {
+    var needDmm = P.dmmCover && !window.__v2dmmMap && !window.__v2dmmFailed;
+    var needJb = P.dmmCover && !window.__v2jbMap && !window.__v2jbFailed;
+    if (needDmm || needJb) {
       Promise.all([window.v2loadDmmMap(), window.v2loadJbMap()]).then(function (r) { if (r[0] || r[1]) window.v2applyPrefs(); });
     }
     try {
