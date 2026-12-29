@@ -348,18 +348,21 @@
         var jb = (P.dmmCover && !dmm && window.__v2jbMap) ? window.__v2jbMap[c.dataset.code] : null;
         if (dmm) {
           var du = dmmCoverUrl(dmm);
+          if (c.dataset.cover !== du) c.dataset.cover = du;
           if (im.getAttribute('src') !== du) {
-            im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
+            im.onerror = function () { this.onerror = null; var fb = this.getAttribute('data-jdb') || ''; var card = this.closest ? this.closest('.v2card') : null; if (card) card.dataset.cover = fb; this.src = fb; };
             im.setAttribute('src', du);
           }
         } else if (jb) {
           var jbt = /^https?:\/\//i.test(jb) ? jb : ('https://www.javbus.com' + jb);
-          var ju = '/api/img?w=360&h=500&u=' + encodeURIComponent(jbt);
+          var ju = '/api/img?w=900&u=' + encodeURIComponent(jbt);
+          if (c.dataset.cover !== ju) c.dataset.cover = ju;
           if (im.getAttribute('src') !== ju) {
-            im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
+            im.onerror = function () { this.onerror = null; var fb = this.getAttribute('data-jdb') || ''; var card = this.closest ? this.closest('.v2card') : null; if (card) card.dataset.cover = fb; this.src = fb; };
             im.setAttribute('src', ju);
           }
         } else {
+          if (c.dataset.cover !== baseSrc) c.dataset.cover = baseSrc;
           if (im.getAttribute('src') !== baseSrc) im.setAttribute('src', baseSrc);
           im.onerror = null;
         }
