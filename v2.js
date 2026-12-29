@@ -171,7 +171,7 @@
       '<button class="v2tn" type="button" data-view="fav" onclick="v2view(this)" title="我的收藏">' + heart + '<span>收藏</span></button>' +
       '<button class="v2tn" type="button" data-view="want" onclick="v2view(this)" title="我的期待">' + bell + '<span>期待</span></button>' +
       '<a class="v2tn" href="/v2playlist.html" title="片单广场">' + list + '<span>片单</span></a>' +
-      '<a class="v2tn" href="/" title="提交（前往完整版）">' + plus + '<span>提交</span></a>' +
+      '<button class="v2tn" type="button" title="提交资源" onclick="v2openSubmit(event)">' + plus + '<span>提交</span></button>' +
       '<button class="v2tn" type="button" title="下载设置与油猴脚本" onclick="v2openDl(event)"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>下载</span></button>' +
       '<button class="v2tn v2tn-round v2tn-pink" type="button" title="更新日志" onclick="v2openChangelog(event)">' + mega + '</button>' +
       '<button class="v2tn v2tn-round" type="button" title="外观与偏好" onclick="v2openPrefs(event)">' + gear + '</button>' +
@@ -653,6 +653,11 @@
       '.v2dl-badge.ok{background:#143524;color:#6fe0a1}' +
       '.v2dl-badge.fail{background:#3a1c20;color:#ff8b93}' +
       '.v2dl-empty{font-size:12px;color:#8b8e9c;padding:16px 0;text-align:center}' +
+      '.v2sub-ta{width:100%;min-height:180px;background:#111319;border:1px solid #343742;border-radius:10px;color:#e8e8ee;padding:10px;font:inherit;font-size:13px;line-height:1.6;resize:vertical;box-sizing:border-box;outline:none}' +
+      '.v2sub-ta:focus{border-color:#4b7dff}' +
+      '.v2sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#8b8e9c;margin-top:6px}' +
+      '.v2sub-msg{color:#ff8a8a;text-align:right}' +
+      '.v2sub-msg.ok{color:#8fe0b0}' +
       'html[data-theme="light"] .v2dl-box{background:#fff;border-color:#e2e5ec;color:#222}' +
       'html[data-theme="light"] .v2dl-h h2{color:#1a1a1e}' +
       'html[data-theme="light"] .v2dl-x{background:#f2f3f7;border-color:#d8dbe3;color:#555}' +
@@ -663,6 +668,7 @@
       'html[data-theme="light"] .v2dl-hi .code{color:#1a1a1e}' +
       'html[data-theme="light"] .v2dl-note{color:#666}' +
       'html[data-theme="light"] .v2dl-note code{color:#444}';
+    s.textContent += 'html[data-theme="light"] .v2sub-ta{background:#fff;border-color:#d8dbe3;color:#222}';
     document.head.appendChild(s);
     function es(v) {
       return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -910,6 +916,86 @@
       window.__v2dtKey = function (e) { if (e.key === 'Escape') window.v2detailClose(); };
       window.addEventListener('keydown', window.__v2dtKey);
       document.body.appendChild(wrap);
+    };
+  })();
+  (function () {
+    function subExtract(line) {
+      line = String(line || '').trim();
+      if (!line) return null;
+      var s = '';
+      if (/^magnet:/i.test(line)) {
+        var m = line.match(/[?&]dn=([^&]+)/i);
+        if (!m) return null;
+        try { s = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { s = m[1]; }
+      } else if (/^ed2k:/i.test(line)) {
+        var parts = line.split('|');
+        if (parts.length < 3) return null;
+        try { s = decodeURIComponent(parts[2]); } catch (e) { s = parts[2]; }
+      } else {
+        return null;
+      }
+      var mm = s.match(/([A-Za-z0-9]{2,10})[-_ ]?(\d{2,5})/);
+      if (!mm) return null;
+      return { code: (mm[1] + '-' + mm[2]).toUpperCase(), link: line };
+    }
+    function subUpdateCount() {
+      var ta = document.getElementById('v2subTa'), c = document.getElementById('v2subCnt');
+      if (ta && c) c.textContent = ta.value.split(/\r?\n/).filter(function (x) { return x.trim(); }).length + ' 行';
+    }
+    function subClose() {
+      var w = document.getElementById('v2subWrap'); if (w) w.remove();
+      if (window.__v2subKey) { window.removeEventListener('keydown', window.__v2subKey); window.__v2subKey = null; }
+    }
+    window.v2subCount = subUpdateCount;
+    window.v2subClose = subClose;
+    window.v2openSubmit = function (ev) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      var old = document.getElementById('v2subWrap'); if (old) old.remove();
+      var h = '<div class="v2dl-box" style="width:min(600px,100%)">' +
+        '<div class="v2dl-h"><h2>提交资源</h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2subClose()">×</button></div>' +
+        '<p class="v2dl-note">提交后由管理员审核，通过了才会出现在资源库里。<br>一行一个 ed2k 或磁力链接，番号从文件名里识别，认不出的行会在结果里列出。</p>' +
+        '<textarea id="v2subTa" class="v2sub-ta" placeholder="一行一个 ed2k 或磁力链接，番号从文件名里识别，认不出的行会在结果里列出"></textarea>' +
+        '<div class="v2sub-row"><span id="v2subCnt">0 行</span><span class="v2sub-msg" id="v2subMsg"></span></div>' +
+        '<div class="v2dl-actions"><button class="v2dl-btn" type="button" onclick="v2subClose()">取消</button><button class="v2dl-btn primary" type="button" id="v2subBtn" onclick="v2subSend()">提交</button></div>' +
+        '</div>';
+      var wrap = document.createElement('div');
+      wrap.id = 'v2subWrap'; wrap.className = 'v2dl-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '提交资源');
+      wrap.innerHTML = h;
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) subClose(); });
+      window.__v2subKey = function (e) { if (e.key === 'Escape') subClose(); };
+      window.addEventListener('keydown', window.__v2subKey);
+      document.body.appendChild(wrap);
+      var ta = document.getElementById('v2subTa');
+      ta.addEventListener('input', subUpdateCount);
+      ta.focus();
+    };
+    window.v2subSend = function () {
+      var ta = document.getElementById('v2subTa'), msg = document.getElementById('v2subMsg'), btn = document.getElementById('v2subBtn');
+      if (!ta || !msg || !btn || btn.disabled) return;
+      var lines = ta.value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+      var items = [], bad = 0;
+      for (var i = 0; i < lines.length; i++) { var it = subExtract(lines[i]); if (it) items.push(it); else bad++; }
+      msg.className = 'v2sub-msg';
+      if (!lines.length) { msg.textContent = '还没有内容'; return; }
+      if (bad) { msg.textContent = '认不出链接或番号 ' + bad + ' 行，请检查后再提交'; return; }
+      if (items.length > 50) { msg.textContent = '一次最多提交 50 行'; return; }
+      btn.disabled = true; btn.textContent = '提交中…';
+      fetch('/api/submissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: items, client: 'v2' }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j && j.ok) {
+            var n = (j.data && j.data.ids && j.data.ids.length) || items.length;
+            msg.className = 'v2sub-msg ok'; msg.textContent = '已提交 ' + n + ' 个链接，等待管理员审核';
+            ta.value = ''; subUpdateCount();
+            if (window.toast) toast('已提交 ' + n + ' 个链接，等待管理员审核');
+            setTimeout(subClose, 1200);
+          } else {
+            msg.textContent = '提交失败：' + ((j && (j.error || j.reason || j.message)) || '未知错误');
+            btn.disabled = false; btn.textContent = '提交';
+          }
+        })
+        .catch(function () { msg.textContent = '请求失败，请稍后再试'; btn.disabled = false; btn.textContent = '提交'; });
     };
   })();
 })();
