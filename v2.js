@@ -67,9 +67,9 @@
     var tools = '<div data-v-3de91808="" class="tools">' +
       '<button data-v-3de91808="" class="tool want" type="button" aria-pressed="false" title="加入收藏" aria-label="加入收藏: ' + code + '" onclick="v2fav(event,this)">' + iconSvg('heart', 15) + '</button>' +
       '<button data-v-3de91808="" class="tool eye" type="button" title="查看截图" aria-label="查看 ' + code + ' 截图" onclick="v2openShots(event,this)">' + iconSvg('eye', 15) + '</button>' +
-      '<button data-v-3de91808="" class="tool list-pick" type="button" aria-haspopup="dialog" title="添加到片单" aria-label="添加到片单: ' + code + '">' + iconSvg('listPlus', 15) + '</button>' +
-      '<button data-v-3de91808="" class="tool similar-btn" type="button" aria-haspopup="dialog" title="相似影片" aria-label="查看 ' + code + ' 的相似影片">' + iconSvg('compass', 15) + '</button>' +
-      '<button data-v-3de91808="" class="tool dismiss-btn" type="button" title="不感兴趣" aria-label="对 ' + code + ' 不感兴趣">' + iconSvg('ban', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool list-pick" type="button" aria-haspopup="dialog" title="添加到片单" aria-label="添加到片单: ' + code + '" onclick="v2cardListPick(event,this)">' + iconSvg('listPlus', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool similar-btn" type="button" aria-haspopup="dialog" title="相似影片" aria-label="查看 ' + code + ' 的相似影片" onclick="v2cardSimilar(event,this)">' + iconSvg('compass', 15) + '</button>' +
+      '<button data-v-3de91808="" class="tool dismiss-btn" type="button" title="不感兴趣" aria-label="对 ' + code + ' 不感兴趣" onclick="v2cardDismiss(event,this)">' + iconSvg('ban', 15) + '</button>' +
       '</div>';
     var link = it.link || '';
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
@@ -253,6 +253,79 @@
     ov.appendChild(img);
     ov.addEventListener('click', function () { ov.remove(); });
     document.body.appendChild(ov);
+  };
+  window.v2cardDismiss = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    if (!card) return;
+    var code = card.dataset.code || '';
+    if (!code) return;
+    var arr = [];
+    try { arr = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
+    if (!Array.isArray(arr)) arr = [];
+    var i = arr.indexOf(code);
+    var on = i < 0;
+    if (on) arr.push(code); else arr.splice(i, 1);
+    try { localStorage.setItem('v2.dismissed', JSON.stringify(arr)); } catch (e) {}
+    if (on && card.closest && card.closest('#v2simModal')) card.remove();
+    if (window.__v2apply) window.__v2apply();
+    if (window.toast) window.toast(on ? ('已标记不感兴趣：' + code) : ('已取消不感兴趣：' + code));
+  };
+  window.v2cardSimilar = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    var code = card ? (card.dataset.code || '') : '';
+    if (!code) return;
+    var items = window.__v2items || [];
+    var self = null;
+    for (var i = 0; i < items.length; i++) { if (items[i].code === code) { self = items[i]; break; } }
+    if (!self) { if (window.toast) window.toast('暂无相似推荐'); return; }
+    var selfActors = {}, selfGenres = {}, selfMaker = String(self.maker || '');
+    (self.actors || []).forEach(function (a) { if (a) selfActors[String(a)] = 1; });
+    (self.genres || []).forEach(function (g) { var k = typeof g === 'string' ? g : (g && (g.name || g.id || g.label)) || ''; if (k) selfGenres[String(k)] = 1; });
+    var scored = [];
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j];
+      if (!it || it.code === code) continue;
+      var sc = 0;
+      (it.actors || []).forEach(function (a) { if (a && selfActors[String(a)]) sc += 10; });
+      (it.genres || []).forEach(function (g) { var k = typeof g === 'string' ? g : (g && (g.name || g.id || g.label)) || ''; if (k && selfGenres[String(k)]) sc += 1.5; });
+      if (selfMaker && String(it.maker || '') === selfMaker) sc += 1.5;
+      if (sc > 0) scored.push({ it: it, sc: sc });
+    }
+    scored.sort(function (a, b) {
+      return (b.sc - a.sc) || ((Number(b.it.score) || 0) - (Number(a.it.score) || 0)) || ((Number(b.it.votes) || 0) - (Number(a.it.votes) || 0));
+    });
+    var list = scored.slice(0, 12).map(function (x) { return x.it; });
+    var old = document.getElementById('v2simModal'); if (old) old.remove();
+    var ov = document.createElement('div');
+    ov.id = 'v2simModal';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99997;background:rgba(0,0,0,.72);display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;overflow:auto';
+    var box = document.createElement('div');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', '相似影片');
+    box.style.cssText = 'width:min(1180px,100%);background:#101116;border:1px solid #2a2c34;border-radius:16px;padding:18px 20px 24px;box-shadow:0 30px 80px rgba(0,0,0,.6)';
+    var head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;color:#fff;font-size:16px';
+    var title = document.createElement('b'); title.textContent = '相似影片 · ' + code;
+    var close = document.createElement('button');
+    close.type = 'button'; close.className = 'v2sim-x'; close.setAttribute('aria-label', '关闭');
+    close.textContent = '×';
+    close.style.cssText = 'width:32px;height:32px;border-radius:50%;border:1px solid #2a2c34;background:#17181d;color:#d5d5dc;font-size:18px;cursor:pointer';
+    head.appendChild(title); head.appendChild(close); box.appendChild(head);
+    var grid = document.createElement('div');
+    grid.className = 'sim-grid';
+    grid.setAttribute('data-v-b9c3591b', '');
+    grid.innerHTML = list.length && window.v2cardHtml ? list.map(window.v2cardHtml).join('') : '<div class="v2sim-empty">暂无相似推荐</div>';
+    box.appendChild(grid); ov.appendChild(box); document.body.appendChild(ov);
+    if (window.v2syncFav) window.v2syncFav();
+    if (window.v2applyPrefs) window.v2applyPrefs();
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov || e.target === close || (close.contains && close.contains(e.target))) ov.remove();
+    });
+  };
+  window.v2cardListPick = function (ev, btn) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    if (window.toast) window.toast('片单写入暂未开放，可先到「片单广场」查看');
   };
   window.v2tagFav = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
