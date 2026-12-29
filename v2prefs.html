@@ -46,10 +46,13 @@ body::-webkit-scrollbar{width:0;height:0}
   var tpl=cdot?cdot.querySelector('.check-dot').innerHTML:'';
   var bg=cdot?cdot.closest('.chip-grid'):null;
   if(bg){
-    var ab=document.createElement('button'); ab.type='button'; ab.className='chip-toggle'; ab.setAttribute('role','switch'); ab.setAttribute('aria-checked','false'); ab.title='自动翻译当前页面的标题（Google，缓存在本机）';
-    var asp=document.createElement('span'); asp.textContent='自动翻译'; ab.appendChild(asp);
-    var aii=document.createElement('i'); aii.className='check-dot'; aii.setAttribute('aria-hidden','true'); ab.appendChild(aii);
-    bg.appendChild(ab); bs.push(ab);
+    var srcBtn=bs.filter(function(b){return T(b)==='原标题';})[0]||cdot;
+    if(srcBtn){
+      var ab=srcBtn.cloneNode(true); var asp=ab.querySelector('span'); if(asp) asp.textContent='自动翻译';
+      ab.setAttribute('title','自动翻译当前页面的标题（Google，缓存在本机）'); ab.setAttribute('aria-checked','false'); ab.classList.remove('on');
+      var aii=ab.querySelector('.check-dot'); if(aii) aii.innerHTML='';
+      bg.appendChild(ab); bs.push(ab);
+    }
   }
   function paint(){
     bs.forEach(function(b){var t=T(b); for(var g in GRP){if(GRP[g][t]){var on=P[g]===GRP[g][t]; b.setAttribute('aria-pressed',on?'true':'false'); b.classList.toggle('on',on); return;}} if(CH[t]){var on2=!!P[CH[t]]; b.setAttribute('aria-checked',on2?'true':'false'); b.classList.toggle('on',on2); var d=b.querySelector('.check-dot'); if(d) d.innerHTML=on2?tpl:'';}});
