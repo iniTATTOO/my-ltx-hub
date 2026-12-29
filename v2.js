@@ -80,6 +80,24 @@
       var note = document.querySelector('.v2note');
       if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选也已迁到 v2。';
       if (window.__v2state) window.__v2state.total = arr.length;
+      try {
+        var okCnt = 0; var actorCnt = {};
+        for (var ci2 = 0; ci2 < arr.length; ci2++) {
+          var it2 = arr[ci2]; if (!it2.pending) okCnt++;
+          var acs = it2.actors || [];
+          for (var ai2 = 0; ai2 < acs.length; ai2++) actorCnt[acs[ai2]] = (actorCnt[acs[ai2]] || 0) + 1;
+        }
+        var segs = document.querySelectorAll('.ssr-seg');
+        if (segs[0]) segs[0].textContent = '全部 ' + arr.length;
+        if (segs[1]) segs[1].textContent = '已确认 ' + okCnt;
+        if (segs[2]) segs[2].textContent = '待确认 ' + (arr.length - okCnt);
+        var allCnt = document.querySelector('.ssr-actor-row.sep .ssr-actor-cnt');
+        if (allCnt) allCnt.textContent = arr.length;
+        document.querySelectorAll('.ssr-actor-row[data-actor]').forEach(function (row) {
+          var cc = row.querySelector('.ssr-actor-cnt');
+          if (cc) cc.textContent = actorCnt[row.dataset.actor] || 0;
+        });
+      } catch (e) {}
       if (window.__v2apply) window.__v2apply();
       else { grid.innerHTML = arr.map(cardHtml).join(''); if (window.v2syncFav) window.v2syncFav(); if (window.v2syncWant) window.v2syncWant(); if (window.v2applyPrefs) window.v2applyPrefs(); }
     } catch (e) {
