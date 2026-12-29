@@ -325,7 +325,9 @@
   };
   window.v2cardListPick = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-    if (window.toast) window.toast('片单写入暂未开放，可先到「片单广场」查看');
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    var code = card ? card.dataset.code : '';
+    if (code && window.v2openListPick) window.v2openListPick([code], btn);
   };
   window.v2tagFav = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -522,6 +524,7 @@
   window.v2readPrefs = function () {
     var P = {}; for (var k in DEF) P[k] = DEF[k];
     try { var s = JSON.parse(localStorage.getItem('v2.prefs') || '{}'); for (var k2 in s) if (k2 in P) P[k2] = s[k2]; } catch (e) {}
+    if (window.v2syncListPickUI) window.v2syncListPickUI();
     return P;
   };
   window.v2loadDmmMap = function () {
@@ -1616,6 +1619,7 @@
       '<button class="v2sbtn" type="button" data-act="copy" onclick="v2selCopy()">复制链接</button>' +
       '<button class="v2sbtn" type="button" data-act="mark" onclick="v2selMark()">设为已下载</button>' +
       '<button class="v2sbtn" type="button" data-act="want" id="v2selWantBtn" onclick="v2selWantToggle()">加入收藏</button>' +
+      '<button class="v2sbtn" type="button" data-act="list" onclick="v2selListPick()">加入片单</button>' +
       '<button class="v2sbtn done" type="button" data-act="exit" onclick="v2selExit()">退出多选</button>';
     document.body.appendChild(bar);
   }
@@ -1658,6 +1662,7 @@
       var a = b.dataset.act;
       if (a === 'download' || a === 'copy') b.disabled = withLinks.length === 0;
       else if (a === 'mark') b.disabled = n === 0;
+      else if (a === 'list') b.disabled = n === 0;
       else if (a === 'clear') b.disabled = n === 0;
       else if (a === 'pageAll' || a === 'pageNone') b.disabled = !document.querySelector('.v2card');
     });
@@ -2055,4 +2060,161 @@
       if (window.toast) toast('已翻译 ' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '') + '（已缓存）');
     });
   };
+})();
+
+/* 本地片单：加入片单 / 我的片单（浏览器 localStorage，片单广场联动） */
+(function () {
+  var KEY = 'v2.lists';
+  var pickCodes = [];
+  var pickTrigger = null;
+  var ov = null;
+  var css = [
+    '.v2lm-ov{position:fixed;inset:0;z-index:9800;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-sizing:border-box}',
+    '.v2lm-box{width:min(460px,100%);max-height:min(80vh,640px);overflow:auto;background:#17181d;border:1px solid #343746;border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.6);padding:18px 18px 14px;color:#e8e8ec;box-sizing:border-box;font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}',
+    '.v2lm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}',
+    '.v2lm-head h3{margin:0;font-size:16px;line-height:1.3;font-weight:700;color:#f2f2f5}',
+    '.v2lm-close{width:30px;height:30px;border-radius:50%;border:1px solid #343746;background:#1c1f29;color:#c9cbd4;font-size:18px;line-height:1;cursor:pointer;font-family:inherit}',
+    '.v2lm-close:hover{color:#fff;border-color:#4b4f62}',
+    '.v2lm-sub{font-size:12px;color:#8f93a3;margin:4px 0 12px}',
+    '.v2lm-empty{font-size:13px;color:#9a9daa;padding:8px 2px 4px}',
+    '.v2lm-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border-radius:12px;border:1px solid #2e3140;background:#1c1f29;color:#e6e7ed;cursor:pointer;font:inherit}',
+    '.v2lm-item:hover{border-color:#4b4f62}',
+    '.v2lm-item.on{border-color:#ff5c7a;background:rgba(255,92,122,.12)}',
+    '.v2lm-item.part{border-color:#7a5a35;background:rgba(255,176,92,.08)}',
+    '.v2lm-item .box{width:18px;height:18px;border-radius:5px;border:1px solid #4a4e60;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;line-height:1;color:#fff;box-sizing:border-box}',
+    '.v2lm-item.on .box{background:#ff5c7a;border-color:#ff5c7a}',
+    '.v2lm-item.part .box{color:#ffb05c;border-color:#ffb05c}',
+    '.v2lm-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.v2lm-item .cnt{font-size:11px;color:#8f93a3;white-space:nowrap}',
+    '.v2lm-new{display:flex;gap:8px;margin-top:14px}',
+    '.v2lm-new input{flex:1;min-width:0;height:38px;border-radius:10px;border:1px solid #343746;background:#111318;color:#e8e8ec;padding:0 12px;font:inherit;outline:none;box-sizing:border-box}',
+    '.v2lm-new input:focus{border-color:#ff5c7a}',
+    '.v2lm-new button,.v2lm-done{height:38px;padding:0 14px;border-radius:10px;border:1px solid #ff5c7a;background:#ff5c7a;color:#fff;font:600 13px/1 inherit;cursor:pointer;font-family:inherit}',
+    '.v2lm-new button:hover,.v2lm-done:hover{filter:brightness(1.06)}',
+    '.v2lm-foot{display:flex;justify-content:flex-end;margin-top:10px}',
+    '.v2lm-done{background:#1c1f29;border-color:#3a3d4d;color:#e6e7ed}',
+    '.v2card .list-pick.on{color:#ff6b86}',
+    'html[data-theme="light"] .v2lm-box{background:#fff;color:#222;border-color:#dfe2e9}',
+    'html[data-theme="light"] .v2lm-head h3{color:#111}',
+    'html[data-theme="light"] .v2lm-close{background:#f2f3f7;color:#333;border-color:#d9dce3}',
+    'html[data-theme="light"] .v2lm-item{background:#f5f6f9;border-color:#dfe2e9;color:#222}',
+    'html[data-theme="light"] .v2lm-item .cnt,html[data-theme="light"] .v2lm-sub{color:#6b7080}',
+    'html[data-theme="light"] .v2lm-new input{background:#fff;color:#222;border-color:#d9dce3}',
+    'html[data-theme="light"] .v2lm-done{background:#f2f3f7;color:#222;border-color:#d9dce3}',
+    '@media(max-width:640px){.v2lm-ov{padding:12px}}'
+  ].join('');
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function uid() { return 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function ensureCss() { if (document.getElementById('v2lmCss')) return; var st = document.createElement('style'); st.id = 'v2lmCss'; st.textContent = css; document.head.appendChild(st); }
+  function readLists() {
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    var arr = raw && Array.isArray(raw.lists) ? raw.lists : (Array.isArray(raw) ? raw : []);
+    var out = [];
+    arr.forEach(function (l) {
+      if (!l || !l.id || !l.name) return;
+      var seen = {};
+      var codes = [];
+      (Array.isArray(l.codes) ? l.codes : []).forEach(function (c) { c = String(c || ''); if (c && !seen[c]) { seen[c] = 1; codes.push(c); } });
+      out.push({ id: String(l.id), name: String(l.name).slice(0, 24), codes: codes, created: +l.created || Date.now(), updated: +l.updated || Date.now() });
+    });
+    return out;
+  }
+  function writeLists(lists) {
+    try { localStorage.setItem(KEY, JSON.stringify({ version: 1, lists: lists, updated: Date.now() })); return true; } catch (e) { return false; }
+  }
+  function ensureDefaultList() {
+    var lists = readLists();
+    if (!lists.length) { lists = [{ id: uid(), name: '我的片单', codes: [], created: Date.now(), updated: Date.now() }]; writeLists(lists); }
+    return lists;
+  }
+  function syncUI() {
+    var lists = readLists();
+    var map = {};
+    lists.forEach(function (l) { l.codes.forEach(function (c) { map[c] = (map[c] || 0) + 1; }); });
+    document.querySelectorAll('.v2card').forEach(function (c) {
+      var b = c.querySelector('.list-pick'); if (!b) return;
+      var n = map[c.dataset.code] || 0;
+      b.classList.toggle('on', n > 0);
+      b.setAttribute('aria-pressed', n > 0 ? 'true' : 'false');
+      b.title = n > 0 ? ('已在 ' + n + ' 个片单中') : '添加到片单';
+    });
+  }
+  function close() {
+    if (!ov) return;
+    var o = ov; ov = null;
+    try { o.remove(); } catch (e) {}
+    document.removeEventListener('keydown', onKey, true);
+    if (pickTrigger && pickTrigger.focus) { try { pickTrigger.focus(); } catch (e) {} }
+    pickTrigger = null;
+  }
+  function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
+  function toggleList(id) {
+    var lists = readLists(); var L = null;
+    for (var i = 0; i < lists.length; i++) if (lists[i].id === id) { L = lists[i]; break; }
+    if (!L) return;
+    var all = pickCodes.length > 0;
+    for (var j = 0; j < pickCodes.length; j++) if (L.codes.indexOf(pickCodes[j]) < 0) { all = false; break; }
+    var nm = L.name;
+    if (all) L.codes = L.codes.filter(function (c) { return pickCodes.indexOf(c) < 0; });
+    else pickCodes.forEach(function (c) { if (L.codes.indexOf(c) < 0) L.codes.push(c); });
+    L.updated = Date.now(); writeLists(lists); renderModal(); syncUI();
+    if (window.toast) toast((all ? '已从片单「' : '已加入片单「') + nm + '」' + (all ? '移除' : ''));
+  }
+  function createList(name) {
+    var lists = readLists(); var found = null;
+    for (var i = 0; i < lists.length; i++) if (lists[i].name === name) { found = lists[i]; break; }
+    var isNew = false;
+    if (!found) { found = { id: uid(), name: name, codes: [], created: Date.now(), updated: Date.now() }; lists.unshift(found); isNew = true; }
+    var added = 0;
+    pickCodes.forEach(function (c) { if (found.codes.indexOf(c) < 0) { found.codes.push(c); added++; } });
+    found.updated = Date.now(); writeLists(lists); renderModal(); syncUI();
+    if (window.toast) toast(isNew ? ('已新建片单「' + name + '」并加入 ' + added + ' 部') : (added ? ('已加入片单「' + name + '」 ' + added + ' 部') : ('已在片单「' + name + '」中')));
+  }
+  function renderModal() {
+    if (!ov) return;
+    var lists = readLists();
+    var box = ov.querySelector('.v2lm-box');
+    var sub = pickCodes.length > 1 ? ('已选 ' + pickCodes.length + ' 部作品') : ('将 ' + pickCodes[0] + ' 加入片单');
+    var h = '<div class="v2lm-head"><h3>加入片单</h3><button type="button" class="v2lm-close" aria-label="关闭">×</button></div><div class="v2lm-sub">' + esc(sub) + ' · 片单保存在本机浏览器</div>';
+    if (!lists.length) h += '<div class="v2lm-empty">还没有片单，在下方新建一个吧。</div>';
+    lists.forEach(function (l) {
+      var have = 0; pickCodes.forEach(function (c) { if (l.codes.indexOf(c) >= 0) have++; });
+      var all = have === pickCodes.length && pickCodes.length > 0;
+      var part = have > 0 && !all;
+      h += '<button type="button" class="v2lm-item' + (all ? ' on' : (part ? ' part' : '')) + '" data-id="' + esc(l.id) + '"><span class="box">' + (all ? '✓' : (part ? '–' : '')) + '</span><span class="nm">' + esc(l.name) + '</span><span class="cnt">' + l.codes.length + ' 部' + (part ? (' · 已含 ' + have) : '') + '</span></button>';
+    });
+    h += '<div class="v2lm-new"><input id="v2lmName" type="text" maxlength="24" placeholder="新片单名称" aria-label="新片单名称"><button type="button" id="v2lmCreate">新建并加入</button></div><div class="v2lm-foot"><button type="button" class="v2lm-done">完成</button></div>';
+    box.innerHTML = h;
+    box.querySelector('.v2lm-close').addEventListener('click', close);
+    box.querySelector('.v2lm-done').addEventListener('click', close);
+    box.querySelectorAll('.v2lm-item').forEach(function (item) { item.addEventListener('click', function () { toggleList(item.dataset.id); }); });
+    var inp = box.querySelector('#v2lmName'); var create = box.querySelector('#v2lmCreate');
+    function doCreate() { var nm = (inp.value || '').trim(); if (!nm) { if (window.toast) toast('请输入片单名称'); try { inp.focus(); } catch (e) {} return; } createList(nm); }
+    create.addEventListener('click', doCreate);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doCreate(); } });
+    try { inp.focus(); } catch (e) {}
+  }
+  window.v2openListPick = function (codes, trigger) {
+    pickCodes = (codes || []).filter(Boolean).map(String).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    if (!pickCodes.length) { if (window.toast) toast('请先选择作品'); return; }
+    ensureDefaultList();
+    pickTrigger = trigger || document.activeElement;
+    ensureCss();
+    if (ov) { renderModal(); return; }
+    var o = document.createElement('div'); o.className = 'v2lm-ov'; o.id = 'v2listModal';
+    var box = document.createElement('div'); box.className = 'v2lm-box'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', '加入片单'); box.tabIndex = -1;
+    o.appendChild(box); document.body.appendChild(o); ov = o;
+    o.addEventListener('click', function (e) { if (e.target === o) close(); });
+    document.addEventListener('keydown', onKey, true);
+    renderModal();
+  };
+  window.v2readLists = readLists;
+  window.v2syncListPickUI = syncUI;
+  window.v2selListPick = function () {
+    var items = window.v2selSelectedItems ? window.v2selSelectedItems() : [];
+    if (!items.length) { if (window.toast) toast('请先选择作品'); return; }
+    window.v2openListPick(items.map(function (it) { return it.code; }));
+  };
+  syncUI();
 })();
