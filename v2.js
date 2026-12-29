@@ -231,7 +231,7 @@
     if (old) { old.remove(); return; }
     var f = document.createElement('iframe');
     f.id = 'v2prefsFrame';
-    f.src = '/v2prefs.html?embed=1&v=6';
+    f.src = '/v2prefs.html?embed=1&v=7';
     f.title = '外观与偏好';
     f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:calc(100vh - 84px);border:0;background:#0f1013;z-index:9000';
     var ov = document.createElement('div');
@@ -250,7 +250,7 @@
 
 /* v2 preferences: read v2.prefs and apply the parts that affect card rendering */
 (function () {
-  var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
+  var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, autoTranslate: true, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
   try {
     var stx = document.createElement('style'); stx.id = 'v2prefs-style';
     stx.textContent = '.v2extra{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 2px;font-size:11px;color:#8f8f99}.v2added{font-size:11px;color:#8f8f99}.v2dlink{font-size:11px}.v2dlink a{color:#9aa0ad;text-decoration:none}.v2dlink a:hover{color:#ff5c7a}.v2sub{position:absolute;top:34px;left:8px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,92,122,.92);color:#fff;font-size:12px;font-weight:700;text-decoration:none}';
@@ -1061,12 +1061,15 @@
   })();
 })();
 
-/* v2 翻译：参考用户提供的 translateText 参数（Google translate-pa gtx），翻译当前屏幕可见标题并缓存 */
+/* v2 翻译：参考用户提供的 translateText 参数（Google translate-pa gtx），自动翻译当前页标题并缓存 */
 (function () {
   var CACHE_KEY = 'v2.trans';
   var API = 'https://translate-pa.googleapis.com/v1/translate?params.client=gtx&dataTypes=TRANSLATION&key=AIzaSyDLEeFI5OtFBwYBIoK_jj5m32rZK5CkCXA&query.sourceLanguage=ja&query.targetLanguage=zh-CN&query.text=';
-  function readCache() { try { var x = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (e) { return {}; } }
-  function writeCache(m) { try { localStorage.setItem(CACHE_KEY, JSON.stringify(m)); } catch (e) {} }
+  var cache = {};
+  try { var c0 = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); if (c0 && typeof c0 === 'object') cache = c0; } catch (e) {}
+  var inflight = {};
+  var writeTimer = 0;
+  var autoActive = 0;
   function hasCJK(s) { return /[\u4e00-\u9fff]/.test(s || ''); }
   function needTrans(it) {
     if (!it || !it.title) return false;
@@ -1074,6 +1077,9 @@
     if (zh && zh !== it.title && hasCJK(zh)) return false;
     return true;
   }
+  function persistNow() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) {} }
+  function scheduleWrite() { if (writeTimer) return; writeTimer = setTimeout(function () { writeTimer = 0; persistNow(); }, 400); }
+  window.v2readTransCache = function () { return cache; };
   window.v2translateText = function (text) {
     return fetch(API + encodeURIComponent(text), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
@@ -1096,6 +1102,58 @@
     var im = c.querySelector('.ssr-thumb img');
     if (im) im.alt = (it.code || '') + ' ' + zh;
   }
+  function collect(cards) {
+    var byCode = {};
+    (window.__v2items || []).forEach(function (it) { byCode[it.code] = it; });
+    var list = [];
+    cards.forEach(function (c) {
+      var it = byCode[c.dataset.code]; if (!it) return;
+      if (cache[it.code]) { setItemTitle(it, cache[it.code]); return; }
+      if (needTrans(it) && !inflight[it.code]) list.push(it);
+    });
+    return list;
+  }
+  function runBatch(list, onProgress, onDone) {
+    var total = list.length;
+    if (!total) { if (onDone) onDone(0, 0); return; }
+    var done = 0, fail = 0, idx = 0;
+    list.forEach(function (it) { inflight[it.code] = 1; });
+    function finish(it, zh, ok) {
+      if (ok && zh) { cache[it.code] = zh; setItemTitle(it, zh); done++; scheduleWrite(); }
+      else { fail++; }
+      delete inflight[it.code];
+      if (onProgress) onProgress(done + fail, total);
+      if (done + fail >= total) { persistNow(); if (onDone) onDone(done, fail); }
+    }
+    function worker() {
+      if (idx >= total) return;
+      var it = list[idx++];
+      window.v2translateText(it.title).then(function (zh) {
+        finish(it, zh, !!zh);
+      }).catch(function () { finish(it, '', false); }).then(function () { return worker(); });
+    }
+    for (var w = 0; w < Math.min(6, total); w++) worker();
+  }
+  function setAutoButton(busy) {
+    var btn = document.querySelector('.v2qq[data-q="translate"]');
+    if (!btn || btn.dataset.busy === '1') return;
+    btn.textContent = busy ? '翻译中' : '翻译';
+    btn.classList.toggle('on', !!busy);
+  }
+  window.v2autoTranslate = function () {
+    if (!window.__v2items || !window.__v2items.length) return;
+    var P = window.v2readPrefs ? window.v2readPrefs() : {};
+    if (P.autoTranslate === false) return;
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.v2card'));
+    var list = collect(cards);
+    if (!list.length) return;
+    autoActive++;
+    setAutoButton(true);
+    runBatch(list, null, function () {
+      autoActive = Math.max(0, autoActive - 1);
+      if (autoActive === 0) setAutoButton(false);
+    });
+  };
   window.v2translatePage = function (btn) {
     if (!btn || btn.dataset.busy === '1') return;
     if (!window.__v2items || !window.__v2items.length) {
@@ -1110,33 +1168,16 @@
     });
     if (!vis.length) vis = cards.filter(function (c) { return c.offsetParent; }).slice(0, 30);
     vis = vis.slice(0, 60);
-    var cache = readCache(), todo = [], byCode = {};
-    (window.__v2items || []).forEach(function (it) { byCode[it.code] = it; });
-    vis.forEach(function (c) {
-      var it = byCode[c.dataset.code]; if (!it) return;
-      if (cache[it.code]) { setItemTitle(it, cache[it.code]); return; }
-      if (needTrans(it)) todo.push(it);
-    });
-    if (!todo.length) { if (window.toast) toast('当前屏幕的标题已是中文或已翻译过'); return; }
-    var total = todo.length, done = 0, fail = 0, idx = 0;
-    var oldTxt = btn.textContent;
-    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); btn.textContent = '翻译中 0/' + total;
-    function fin() {
-      writeCache(cache);
-      btn.disabled = false; delete btn.dataset.busy; btn.classList.remove('on'); btn.textContent = oldTxt;
+    var list = collect(vis);
+    if (!list.length) {
+      if (window.toast) toast(Object.keys(inflight).length ? '正在翻译中…' : '当前屏幕的标题已是中文或已翻译过');
+      return;
+    }
+    btn.dataset.busy = '1'; btn.disabled = true; btn.classList.add('on'); btn.textContent = '翻译中 0/' + list.length;
+    runBatch(list, function (n, t) { if (btn.isConnected) btn.textContent = '翻译中 ' + n + '/' + t; }, function (done, fail) {
+      btn.disabled = false; delete btn.dataset.busy; btn.classList.remove('on'); btn.textContent = '翻译';
+      if (autoActive === 0) btn.classList.remove('on');
       if (window.toast) toast('已翻译 ' + done + ' 条' + (fail ? ('，失败 ' + fail + ' 条') : '') + '（已缓存）');
-    }
-    function next() {
-      if (idx >= todo.length) { fin(); return; }
-      var it = todo[idx++];
-      window.v2translateText(it.title).then(function (zh) {
-        if (zh) { cache[it.code] = zh; setItemTitle(it, zh); done++; } else fail++;
-      }).catch(function () { fail++; }).then(function () {
-        btn.textContent = '翻译中 ' + Math.min(done + fail, total) + '/' + total;
-        if ((done + fail) % 8 === 0) writeCache(cache);
-        setTimeout(next, 120);
-      });
-    }
-    next();
+    });
   };
 })();
