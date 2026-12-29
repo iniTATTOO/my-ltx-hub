@@ -242,7 +242,7 @@ def candidate_ids():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--max-add", type=int, default=20)
+    ap.add_argument("--max-add", type=int, default=0)
     ap.add_argument("--backfill", type=int, default=15)
     args = ap.parse_args()
 
@@ -281,6 +281,10 @@ def main():
         html, base = fetch("/v/" + vid)
         it = parse_detail(html, (base or BASES[0]) + "/v/" + vid)
         if not it:
+            continue
+        # 本站只收录原站 LTX 资源；没有任何 ed2k/磁力链接的 JavDB 新片不采集。
+        if not (it.get("link") or "").strip():
+            log("  - %-12s 无链接（非 LTX 资源），跳过新增" % it["code"])
             continue
         if it["code"].upper() in known:
             continue
