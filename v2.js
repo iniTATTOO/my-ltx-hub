@@ -50,12 +50,13 @@
   (async function () {
     try {
       if (location.protocol === 'file:') return;
-      var r = await fetch('/data/movies-manifest.json', { cache: 'no-store' });
+      var r = await fetch('/data/movies-manifest.json?v=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error('manifest ' + r.status);
       var man = await r.json();
       var arr = [];
       for (var i = 0; i < man.chunks.length; i++) {
-        var cr = await fetch(man.chunks[i].u, { cache: 'no-store' });
+        var cu = man.chunks[i].u;
+        var cr = await fetch(cu + (cu.indexOf('?') < 0 ? '?' : '&') + 'v=' + encodeURIComponent(man.updated_at || Date.now()), { cache: 'no-store' });
         if (!cr.ok) throw new Error('chunk ' + i + ' ' + cr.status);
         var cj = await cr.json();
         if (cj && cj.items) arr = arr.concat(cj.items);
