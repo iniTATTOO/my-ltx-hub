@@ -55,6 +55,15 @@
   (async function () {
     try {
       if (location.protocol === 'file:') return;
+      if (/^\/movie\//i.test(location.pathname)) {
+        // Detail route renders from code-index + one chunk; let it render first,
+        // then load the full catalog for similar recommendations.
+        var waitedMs = 0;
+        while (!window.__v2detailItem && waitedMs < 5000) {
+          await new Promise(function (r) { setTimeout(r, 100); });
+          waitedMs += 100;
+        }
+      }
       var r = await fetch('/data/movies-manifest.json?v=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error('manifest ' + r.status);
       var man = await r.json();
