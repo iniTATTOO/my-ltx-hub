@@ -270,10 +270,32 @@
       .catch(function () { window.__v2dmmPromise = null; return null; });
     return window.__v2dmmPromise;
   };
+  window.v2loadJbMap = function () {
+    if (window.__v2jbMap) return Promise.resolve(window.__v2jbMap);
+    if (window.__v2jbPromise) return window.__v2jbPromise;
+    window.__v2jbPromise = fetch('/data/jb-cover-map.json?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('jb map ' + r.status); return r.json(); })
+      .then(function (j) { window.__v2jbMap = j.map || j; return window.__v2jbMap; })
+      .catch(function () { window.__v2jbPromise = null; return null; });
+    return window.__v2jbPromise;
+  };
+  window.v2coverUrl = function (it, w) {
+    if (!it) return '';
+    var P = window.v2readPrefs ? window.v2readPrefs() : {};
+    if (P.dmmCover) {
+      var dm = window.__v2dmmMap && window.__v2dmmMap[it.code];
+      if (dm) return dm[0] === 'pics'
+        ? ('https://pics.dmm.co.jp/digital/video/' + dm[2] + '/' + dm[2] + 'pl.jpg')
+        : ('https://awsimgsrc.dmm.co.jp/pics_dig/' + dm[1] + '/' + dm[2] + '/' + dm[2] + 'pl.jpg');
+      var jb = window.__v2jbMap && window.__v2jbMap[it.code];
+      if (jb) return '/api/img?w=' + (w || 900) + '&u=' + encodeURIComponent('https://www.javbus.com' + jb);
+    }
+    return it.cover || it.shot || '';
+  };
   window.v2applyPrefs = function () {
     var P = window.v2readPrefs();
-    if (P.dmmCover && !window.__v2dmmMap) {
-      window.v2loadDmmMap().then(function (m) { if (m) window.v2applyPrefs(); });
+    if (P.dmmCover && (!window.__v2dmmMap || !window.__v2jbMap)) {
+      Promise.all([window.v2loadDmmMap(), window.v2loadJbMap()]).then(function (r) { if (r[0] || r[1]) window.v2applyPrefs(); });
     }
     try {
       var th = P.theme === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : P.theme;
@@ -311,6 +333,7 @@
         if (!im.getAttribute('data-jdb')) im.setAttribute('data-jdb', im.getAttribute('src') || '');
         var baseSrc = im.getAttribute('data-jdb') || '';
         var dmm = (P.dmmCover && window.__v2dmmMap) ? window.__v2dmmMap[c.dataset.code] : null;
+        var jb = (P.dmmCover && !dmm && window.__v2jbMap) ? window.__v2jbMap[c.dataset.code] : null;
         if (dmm) {
           var du = dmm[0] === 'pics'
             ? ('https://pics.dmm.co.jp/digital/video/' + dmm[2] + '/' + dmm[2] + 'pl.jpg')
@@ -318,6 +341,12 @@
           if (im.getAttribute('src') !== du) {
             im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
             im.setAttribute('src', du);
+          }
+        } else if (jb) {
+          var ju = '/api/img?w=360&h=500&u=' + encodeURIComponent('https://www.javbus.com' + jb);
+          if (im.getAttribute('src') !== ju) {
+            im.onerror = function () { this.onerror = null; this.src = this.getAttribute('data-jdb') || ''; };
+            im.setAttribute('src', ju);
           }
         } else {
           if (im.getAttribute('src') !== baseSrc) im.setAttribute('src', baseSrc);
@@ -943,7 +972,7 @@
       var gs = (it.genres || []).map(function (g) { var a = gmap[g]; return Array.isArray(a) ? a[0] : (typeof a === 'string' ? a : g); }).filter(function (g) { return g && !/^c\d+=/.test(g); });
       var tags = gs.map(function (g) { return '<span class="v2dt-tag">' + esc(g) + '</span>'; }).join('');
       var actors = (it.actors || []).join('、');
-      var img = it.cover || it.shot || '';
+      var img = window.v2coverUrl ? window.v2coverUrl(it, 900) : (it.cover || it.shot || '');
       var sz = sizeStr(it.size);
       var rows = '';
       if (it.maker) rows += '<div><span class="k">片商</span>' + esc(it.maker) + '</div>';
