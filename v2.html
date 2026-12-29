@@ -177,7 +177,7 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 .v2gate::backdrop{background:#0009;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .v2gate-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .v2gate-head h2{margin:0;font-size:1.125rem;line-height:1.25;font-weight:700;color:#e8e8ec}
-.v2gate-lang{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid #2a2c34;border-radius:50%;background:transparent;color:#8c8f9a;cursor:default}
+.v2gate-lang{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border:1px solid #2a2c34;border-radius:999px;background:transparent;color:#8c8f9a;cursor:default;font-size:.8125rem;white-space:nowrap}
 .v2gate-lang svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .v2gate-body .lead{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#ff5c7a24;color:#ff5c7a;font-weight:600}
 .v2gate-body ol{display:grid;gap:8px;max-width:62ch;margin:0;padding-left:20px;line-height:1.6;color:#e8e8ecd1;font-size:.875rem}
@@ -201,7 +201,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 </head>
 <body>
 <div class="ssr-app">
-<header class="ssr-head"><a class="ssr-brand" href="/"><span class="ssr-mark">Jasna-LTX</span><span class="ssr-brand-name">资源库</span></a><div class="v2search"><input id="v2q" type="search" placeholder="搜索番号 / 标题 / 女优 / 片商 / 分类…" oninput="v2search(this.value)"></div><div class="v2sort"><select aria-label="排序" onchange="v2sortCards(this.value)"><option value="rank">综合评分</option><option value="score">按评分</option><option value="hot">按热度</option><option value="date">按日期</option><option value="added">按入库时间</option><option value="size">按大小</option><option value="code">按番号</option></select></div><a class="ssr-nav-pill push" href="/playlist">片单广场</a></header>
+<header class="ssr-head"><a class="ssr-brand" href="/"><span class="ssr-mark">Jasna-LTX</span><span class="ssr-brand-name">资源库</span></a><div class="v2search"><input id="v2q" type="search" placeholder="搜索番号 / 标题 / 女优 / 片商 / 分类…" oninput="v2search(this.value)"></div><div class="v2sort"><select aria-label="排序" onchange="v2sortCards(this.value)"><option value="score">综合评分</option><option value="hot">热门</option><option value="rank" selected>推荐</option><option value="date">日期</option><option value="added">入库</option><option value="size">大小</option><option value="code">番号</option><option value="random">随机</option></select></div><a class="ssr-nav-pill push" href="/playlist">片单广场</a></header>
 <div class="ssr-layout"><aside class="ssr-side" aria-label="热门女优"><div class="ssr-side-head"><div class="ssr-side-input" aria-hidden="true"></div></div><nav class="ssr-side-list"><a class="ssr-actor-row sep on" href="#" onclick="return v2resetActor()"><span class="ssr-ava ssr-ava-all">★</span><span class="ssr-actor-name">全部</span><span class="ssr-actor-cnt">10928</span></a>
 <a class="ssr-actor-row" href="#" onclick="return filterActor(this);" data-actor="明里つむぎ"><img class="ssr-ava" src="/api/img?w=120&amp;u=https%3A%2F%2Fc0.jdbstatic.com%2Favatars%2Fm4%2FM4Q7.jpg" alt="" loading="lazy" decoding="async"><span class="ssr-actor-name">明里つむぎ</span><span class="ssr-actor-cnt">134</span></a>
 <a class="ssr-actor-row" href="#" onclick="return filterActor(this);" data-actor="JULIA"><img class="ssr-ava" src="/api/img?w=120&amp;u=https%3A%2F%2Fc0.jdbstatic.com%2Favatars%2F1k%2F1KBW.jpg" alt="" loading="lazy" decoding="async"><span class="ssr-actor-name">JULIA</span><span class="ssr-actor-cnt">114</span></a>
@@ -476,7 +476,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 </section>
 </main></div></div>
 <dialog id="v2gate" class="v2gate" aria-labelledby="gate-title" aria-describedby="gate-body">
-  <div class="v2gate-head"><h2 id="gate-title">免责声明</h2><button class="v2gate-lang" type="button" aria-label="语言：简体中文" title="语言：简体中文"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></button></div>
+  <div class="v2gate-head"><h2 id="gate-title">免责声明</h2><button class="v2gate-lang" type="button" aria-label="语言：简体中文" title="语言：简体中文"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><span>语言：简体中文</span><span aria-hidden="true">▾</span></button></div>
   <div id="gate-body" class="v2gate-body">
     <p class="lead">本站含成人内容，仅限年满 18 周岁者访问</p>
     <ol>
@@ -686,7 +686,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 })();
 </script>
 
-<script src="/v2.js?v=56" defer></script>
+<script src="/v2.js?v=57" defer></script>
 <script src="/v2-detail.js?v=4" defer></script>
 </body>
 </html>
