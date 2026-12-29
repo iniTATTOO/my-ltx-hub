@@ -709,9 +709,9 @@
       wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '下载设置');
       wrap.innerHTML = h;
       wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2dlClose(); });
+      document.body.appendChild(wrap);
       window.v2dlMethodChange();
       bindClose();
-      document.body.appendChild(wrap);
     };
     window.v2dlMethodChange = function () {
       var el = document.getElementById('v2dlMethod'); if (!el) return;
