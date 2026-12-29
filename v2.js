@@ -27,6 +27,7 @@
     var added = Number(it.added_at) || 0;
     var extra = '<span class="v2added" data-ts="' + added + '"></span>';
     if (it.url) extra += '<span class="v2dlink"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">JavDB</a> · <a href="https://www.javbus.com/search/' + encodeURIComponent(it.code || '') + '" target="_blank" rel="noopener">JavBus</a></span>';
+    extra += '<span class="v2dlink"><a href="#" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code);return false">详情</a></span>';
     var act;
     if (link) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
@@ -44,7 +45,7 @@
       '" alt="' + esc(code + ' ' + title) + '" loading="lazy" decoding="async"><span class="ssr-code">' + code +
       '</span><span class="ssr-score">★ ' + score + '</span></div></a>' +
       '<button class="v2heart" type="button" onclick="v2fav(event,this)" aria-label="加入收藏">♡</button>' +
-      sub + '<div class="ssr-body"><h2 class="ssr-title">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
+      sub + '<div class="ssr-body"><h2 class="ssr-title" style="cursor:pointer" onclick="v2openDetail(event, this.closest(\'.v2card\').dataset.code)" title="查看详情">' + esc(title) + '</h2><div class="ssr-meta">' + esc(meta) +
       '</div><div class="v2extra">' + extra + '</div><div class="ssr-acts">' + act + '</div></div></article>';
   }
   (async function () {
@@ -61,6 +62,7 @@
         var cj = await cr.json();
         if (cj && cj.items) arr = arr.concat(cj.items);
       }
+      window.__v2items = arr; window.__v2man = man;
       var grid = document.getElementById('grid');
       if (!grid) return;
       grid.innerHTML = arr.map(cardHtml).join('');
@@ -68,7 +70,7 @@
       var shown = document.getElementById('shown');
       if (shown) shown.textContent = arr.length;
       var note = document.querySelector('.v2note');
-      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」；想看、字幕、筛选、详情仍在 <a href="/?status=ok">旧版首页</a>。';
+      if (note) note.innerHTML = '本页是照着 ltxlib.dpdns.org 的界面做的 <b>新首页</b>：搜索、全部/已确认/待确认、今日/本周/本月、女优筛选、复制链接、添加下载（用你现有的下载方式）都可用；数据来自本站 ' + (man.total || arr.length) + ' 条库，更新于 ' + esc(man.updated_at || '') + '。显示 <b id="shown">' + arr.length + '</b> 条。下载设置、下载记录、原站油猴脚本已迁到顶栏「下载」，作品详情可点标题 / 「详情」；想看、字幕筛选仍在 <a href="/?status=ok">旧版首页</a>。';
       if (window.__v2state) window.__v2state.total = arr.length;
       if (window.__v2apply) window.__v2apply();
       if (window.v2applyPrefs) { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
@@ -785,6 +787,91 @@
       localStorage.removeItem('ltx.dlHistory');
       window.v2dlClose();
       window.v2openDlHistory();
+    };
+  })();
+  (function () {
+    var style = document.createElement('style');
+    style.id = 'v2dtCss';
+    style.textContent =
+      '.v2dt-box{width:min(880px,100%)}' +
+      '.v2dt-grid{display:flex;gap:18px}' +
+      '.v2dt-img{flex:0 0 300px;max-width:300px}' +
+      '.v2dt-img img{width:100%;display:block;border-radius:10px;background:#0d0f14;max-height:560px;object-fit:contain}' +
+      '.v2dt-info{flex:1;min-width:0}' +
+      '.v2dt-title{font-size:16px;font-weight:700;line-height:1.5;color:#f0f0f4}' +
+      '.v2dt-sub{font-size:12px;color:#8c8f9c;line-height:1.55;margin-top:5px}' +
+      '.v2dt-actors{font-size:13px;color:#c8cbd4;margin-top:8px}' +
+      '.v2dt-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}' +
+      '.v2dt-tag{font-size:11px;background:#242836;color:#aab4d0;border-radius:999px;padding:2px 8px}' +
+      '.v2dt-rows{margin-top:10px;font-size:12px;line-height:1.9;color:#c2c5cf}' +
+      '.v2dt-rows .k{display:inline-block;width:42px;color:#7f8494}' +
+      '.v2dt-code{font-size:12px;font-weight:500;color:#8f93a3;margin-left:6px}' +
+      '.v2dt-links{margin-top:8px;font-size:12px}' +
+      '.v2dt-link{color:#7ea4ff;text-decoration:none}.v2dt-link:hover{text-decoration:underline}' +
+      '@media(max-width:640px){.v2dt-grid{display:block}.v2dt-img{max-width:none;width:auto;margin-bottom:12px}.v2dt-img img{max-height:340px}}' +
+      'html[data-theme="light"] .v2dt-title{color:#1a1a1e}' +
+      'html[data-theme="light"] .v2dt-actors{color:#333}' +
+      'html[data-theme="light"] .v2dt-rows{color:#333}' +
+      'html[data-theme="light"] .v2dt-tag{background:#eef0f5;color:#4a5570}';
+    document.head.appendChild(style);
+    window.v2detailClose = function () {
+      var w = document.getElementById('v2dtWrap'); if (w) w.remove();
+      if (window.__v2dtKey) { window.removeEventListener('keydown', window.__v2dtKey); window.__v2dtKey = null; }
+    };
+    window.v2detailCardAction = function (kind) {
+      var code = window.__v2detailCode; if (!code) return;
+      var cards = document.querySelectorAll('.v2card'), c = null;
+      for (var i = 0; i < cards.length; i++) if (cards[i].dataset.code === code) { c = cards[i]; break; }
+      if (!c) return;
+      var b = c.querySelector(kind === 'copy' ? '.cbtn' : '.abtn');
+      if (b) b.click();
+      window.v2detailClose();
+    };
+    window.v2openDetail = function (ev, code) {
+      if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+      window.v2detailClose();
+      var items = window.__v2items || [], it = null;
+      for (var i = 0; i < items.length; i++) if (items[i].code === code) { it = items[i]; break; }
+      if (!it) { if (window.toast) toast('没有找到该作品'); return; }
+      window.__v2detailCode = code;
+      var gmap = (window.__v2man && window.__v2man.genres) || {};
+      var gs = (it.genres || []).map(function (g) { var a = gmap[g]; return Array.isArray(a) ? a[0] : (typeof a === 'string' ? a : g); }).filter(Boolean);
+      var tags = gs.map(function (g) { return '<span class="v2dt-tag">' + esc(g) + '</span>'; }).join('');
+      var actors = (it.actors || []).join('、');
+      var img = it.shot || it.cover || '';
+      var sz = sizeStr(it.size);
+      var rows = '';
+      if (it.maker) rows += '<div><span class="k">片商</span>' + esc(it.maker) + '</div>';
+      if (it.director) rows += '<div><span class="k">导演</span>' + esc(it.director) + '</div>';
+      if (it.date) rows += '<div><span class="k">发行</span>' + esc(it.date) + '</div>';
+      if (it.linkType || it.link) rows += '<div><span class="k">资源</span>' + esc(it.linkType || '链接') + (sz ? ' · ' + sz : '') + '</div>';
+      rows += '<div><span class="k">字幕</span>' + (it.subtitle ? '有（<a target="_blank" rel="noopener" href="' + esc(it.subtitle) + '">下载 .srt</a>）' : '暂无') + '</div>';
+      rows += '<div><span class="k">评分</span>★ ' + (typeof it.score === 'number' ? it.score.toFixed(2) : esc(it.score)) + '（' + (it.votes || 0) + ' 人评分）</div>';
+      if (it.comments != null || it.lists != null || it.people != null) rows += '<div><span class="k">互动</span>' + (it.comments != null ? '评论 ' + it.comments : '') + (it.lists != null ? ' · 片单 ' + it.lists : '') + (it.people != null ? ' · 想看 ' + it.people : '') + '</div>';
+      var links = it.url ? '<a class="v2dt-link" target="_blank" rel="noopener" href="' + esc(it.url) + '">JavDB 原页 ↗</a>' : '';
+      var acts = '';
+      if (it.link) {
+        acts += '<button class="v2dl-btn primary" type="button" onclick="v2detailCardAction(\'copy\')">复制 ' + esc(it.linkType || '链接') + '</button>' +
+          '<button class="v2dl-btn" type="button" onclick="v2detailCardAction(\'add\')">＋ 添加下载</button>';
+      }
+      var h = '<div class="v2dl-box v2dt-box"><div class="v2dl-h"><h2>作品详情 <span class="v2dt-code">' + esc(it.code || '') + '</span></h2><button class="v2dl-x" type="button" aria-label="关闭" onclick="v2detailClose()">×</button></div>' +
+        '<div class="v2dt-grid"><div class="v2dt-img">' + (img ? '<img loading="lazy" src="' + esc(img) + '" alt="">' : '') + '</div>' +
+        '<div class="v2dt-info"><div class="v2dt-title">' + esc(it.title_zh || it.title || it.code || '') + '</div>' +
+        (it.title && it.title !== (it.title_zh || it.title) ? '<div class="v2dt-sub">' + esc(it.title) + '</div>' : '') +
+        (actors ? '<div class="v2dt-actors">' + esc(actors) + '</div>' : '') +
+        (tags ? '<div class="v2dt-tags">' + tags + '</div>' : '') +
+        '<div class="v2dt-rows">' + rows + '</div>' +
+        '<div class="v2dt-links">' + links + '</div>' +
+        '<div class="v2dl-actions">' + acts + '<button class="v2dl-btn" type="button" onclick="v2detailClose()">关闭</button></div>' +
+        '</div></div></div>';
+      var wrap = document.createElement('div');
+      wrap.id = 'v2dtWrap'; wrap.className = 'v2dl-overlay';
+      wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', '作品详情');
+      wrap.innerHTML = h;
+      wrap.addEventListener('click', function (e) { if (e.target === wrap) window.v2detailClose(); });
+      window.__v2dtKey = function (e) { if (e.key === 'Escape') window.v2detailClose(); };
+      window.addEventListener('keydown', window.__v2dtKey);
+      document.body.appendChild(wrap);
     };
   })();
 })();
