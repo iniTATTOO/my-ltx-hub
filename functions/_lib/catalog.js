@@ -277,8 +277,21 @@ function stripSsrItem(item) {
  * by the claim handler.
  */
 function stripItemLink(item) {
-  if (!item || !item.link) return item;
-  return { ...item, link: '' };
+  if (!item || typeof item !== 'object') return item;
+  const hasResourceLinks = Array.isArray(item.resources) && item.resources.some((r) => r && typeof r === 'object' && 'link' in r);
+  if (!item.link && !hasResourceLinks) return item;
+  const out = { ...item, link: '' };
+  if (hasResourceLinks) {
+    out.resources = item.resources.map((r) => {
+      if (!r || typeof r !== 'object' || !('link' in r)) return r;
+      const c = { ...r };
+      delete c.link;
+      return c;
+    });
+  } else if (Array.isArray(item.resources)) {
+    out.resources = item.resources.map((r) => (r && typeof r === 'object' && 'link' in r ? (({ link, ...rest }) => rest)(r) : r));
+  }
+  return out;
 }
 
 function topCounts(map, limit) {

@@ -356,19 +356,21 @@ def apply_row(item: dict, row: dict, *, is_new: bool, stats: Counter, code: str 
                     key_owner[k] = code
                 if not is_new:
                     stats["added_links"] += 1
-        primary = item.get("link")
-        if not valid_link(primary) or primary not in merged_links:
-            primary = merged_links[0]
-        item["links"] = merged_links
-        item["link"] = primary
-        item["linkType"] = link_type(primary)
-        if is_new or not item.get("size"):
-            item["size"] = ed2k_size(primary)
-        if is_new or not existing_links:
-            item["pending"] = False
-            item["linkPending"] = False
-            item["missing"] = False
-            item["waiting"] = False
+        if merged_links:
+            primary = item.get("link")
+            if not valid_link(primary) or primary not in merged_links:
+                primary = merged_links[0]
+            item["links"] = merged_links
+            item["link"] = primary
+            item["linkType"] = link_type(primary)
+            item["hasLink"] = True
+            if is_new or not item.get("size"):
+                item["size"] = ed2k_size(primary)
+            if is_new or not existing_links:
+                item["pending"] = False
+                item["linkPending"] = False
+                item["missing"] = False
+                item["waiting"] = False
 
     score = parse_float(row.get("score"))
     if score is not None and (is_new or not item.get("score")):
@@ -435,7 +437,6 @@ def main() -> int:
             raise ValueError(f"现有数据中有重复番号: {code}")
         items[code] = raw
     existing_count = len(items)
-    allowlist = load_original_allowlist()
     norm_index: dict[str, str] = {}
     for _c in items:
         norm_index.setdefault(norm_code(_c), _c)
@@ -494,9 +495,6 @@ def main() -> int:
             if after != before:
                 changed_codes.append(target_code)
         else:
-            if allowlist is not None and norm_code(code) not in allowlist:
-                stats["skipped_not_in_original"] += 1
-                continue
             item = new_item_template()
             apply_row(item, row, is_new=True, stats=stats, code=code, key_owner=None)
             if not item.get("links"):

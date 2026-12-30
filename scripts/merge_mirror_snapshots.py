@@ -44,7 +44,7 @@ SOURCES = [
     {"name": "dowen", "url": "https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json", "full": True},
     {"name": "jiangfenggang", "url": "https://raw.githubusercontent.com/jiangfenggang/my-ltx-site/main/data/movies.json", "full": True},
     {"name": "xiemo-catalog", "url": "https://raw.githubusercontent.com/xiemoxiaoshaso-arch/ltx-data/main/data/catalog.json", "full": False},
-    {"name": "xiaoma", "url": "https://raw.githubusercontent.com/xiaoma404/my-ltx-hub/main/data/movies.json", "full": True, "allow_pending": True},
+    {"name": "xiaoma", "url": "https://raw.githubusercontent.com/xiaoma404/my-ltx-hub/main/data/movies.json", "full": True, "allow_pending": False},
 ]
 KANA = re.compile(r"[ぁ-ゟァ-ヿ]")
 HAN = re.compile(r"[一-鿿]")
@@ -249,7 +249,6 @@ def main():
     items = data.get("items") or []
     by = {str(x.get("code") or "").upper(): x for x in items}
     canon_codes = {canon_code(c) for c in by}
-    allowlist = load_original_allowlist()
     genre_rev = genre_reverse_map(data)
     used_keys = set()
     for it in items:
@@ -326,9 +325,6 @@ def main():
                                     used_keys.add(k)
                             stats["filled_link"] = stats.get("filled_link", 0) + 1
                             changed_any = True
-                    continue
-                if allowlist is not None and canon_code(code) not in allowlist:
-                    stats["skipped_not_in_original"] = stats.get("skipped_not_in_original", 0) + 1
                     continue
                 raw_links = links_of(si)
                 kept = []

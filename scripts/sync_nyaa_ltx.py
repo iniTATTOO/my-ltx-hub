@@ -348,6 +348,52 @@ def wrap_shot(url: str) -> str:
     return url if isinstance(url, str) else ""
 
 
+def build_fallback_item(code: str, row: dict, magnet: str, size_bytes: int) -> dict:
+    """Minimal item for an LTX release that the original site does not list."""
+    raw = str(row.get("title") or "").strip()
+    t = re.sub(r"(?i)^[\s\-–—]*[\[【(（]?\s*LTX[^\]】)）]*[\]】)）]?\s*", "", raw).strip(" -–—_")
+    try:
+        t = re.sub(r"(?i)^" + re.escape(code) + r"[\s\-–—_]*", "", t).strip()
+    except Exception:
+        pass
+    title = t or raw
+    ts = int(row.get("ts") or 0)
+    return {
+        "code": str(code).upper(),
+        "title": title,
+        "title_zh": "",
+        "actors": [],
+        "date": "",
+        "maker": "",
+        "cover": "",
+        "url": "",
+        "score": None,
+        "votes": 0,
+        "pending": False,
+        "shot": "",
+        "missing": True,
+        "waiting": False,
+        "added_at": ts * 1000 if ts else int(time.time() * 1000),
+        "director": "",
+        "genres": [],
+        "subtitle": None,
+        "link": magnet,
+        "hasLink": True,
+        "linkId": "",
+        "linkName": "",
+        "linkPending": False,
+        "linkType": "magnet",
+        "links": [magnet],
+        "pending_links": [],
+        "size": int(size_bytes or 0),
+        "rawScore": None,
+        "comments": 0,
+        "people": 0,
+        "likers": 0,
+        "lists": 0,
+    }
+
+
 def build_new_item(orig: dict, magnet: str, size_bytes: int, fallback_ts: int) -> dict:
     code = str(orig.get("code") or "").upper()
     item = {
@@ -584,6 +630,7 @@ def apply_to_catalogue(cache: dict, opener, args, movies: dict):
     added = 0
     added_codes = []
     skipped_404 = 0
+    fallback_added = 0
     skipped_meta_error = 0
     if args.add_new:
         unknown = [c for c in candidates if c not in by_code]
@@ -625,12 +672,17 @@ def apply_to_catalogue(cache: dict, opener, args, movies: dict):
                 else:
                     skipped_meta_error += 1
                     continue
-            if status == 404 or not item:
-                skipped_404 += 1
-                continue
             r, h = pick
             magnet = lower_btih_in_magnet(r["magnet"])
-            new_item = build_new_item(item, magnet, parse_size(r.get("sizeText") or ""), int(r.get("ts") or 0))
+            size_bytes = parse_size(r.get("sizeText") or "")
+            if status == 404 or not item:
+                forms = title_forms.get(code) or [code]
+                canon = forms[0] if forms else code
+                new_item = build_fallback_item(canon, r, magnet, size_bytes)
+                skipped_404 += 1
+                fallback_added += 1
+            else:
+                new_item = build_new_item(item, magnet, size_bytes, int(r.get("ts") or 0))
             items.append(new_item)
             by_code.setdefault(code, []).append(new_item)
             btih_used[h] = code
@@ -643,6 +695,7 @@ def apply_to_catalogue(cache: dict, opener, args, movies: dict):
         "added": added,
         "added_codes": added_codes,
         "skipped_404": skipped_404,
+        "fallback_added": fallback_added,
         "skipped_meta_error": skipped_meta_error,
         "torrents": len(cache["torrents"]),
     }
@@ -685,7 +738,7 @@ def main():
         save_state(state_path, cache)
     log(
         "nyaa-ltx: torrents={torrents} filled_pending={filled} added_new={added} "
-        "skipped_404={skipped_404} meta_pending={skipped_meta_error}".format(**stats)
+        "orig_missing={skipped_404} fallback_added={fallback_added} meta_pending={skipped_meta_error}".format(**stats)
     )
     if stats["filled_codes"]:
         log("nyaa-ltx: filled sample: " + ", ".join(stats["filled_codes"][:20]))
