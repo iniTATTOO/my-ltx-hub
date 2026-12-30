@@ -220,6 +220,8 @@ html[data-theme="light"] .v2pager .cur{color:#e23f58}
 .v2blk-desc{color:#8c8f9a;font-size:12px;margin:12px 2px 0;line-height:1.55}
 .v2blk-danger{background:#c93b3b!important;border-color:transparent!important;color:#fff!important;font-weight:600;display:inline-flex;align-items:center;gap:6px}
 .v2blk-danger:hover{background:#dc4747!important}
+.v2dl-btn.danger{background:#c93b3b!important;border-color:transparent!important;color:#fff!important;font-weight:600}
+.v2dl-btn.danger:hover{background:#dc4747!important}
 .v2blk-danger svg{width:14px;height:14px}
 html[data-theme="light"] .ssr-fav-head:hover,html[data-theme="light"] .ssr-block-head:hover,html[data-theme="light"] .ssr-act:hover{background:#eef0f4}
 html[data-theme="light"] .ssr-fav-toggle{background:#fff;border-color:#d9dce3;color:#666}
@@ -1489,6 +1491,63 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
   }
   function writeFavs(a){ a=Array.isArray(a)?a.map(String):[]; try{ localStorage.setItem('ltx.want',JSON.stringify(a)); }catch(e){} try{ localStorage.setItem('v2.favs',JSON.stringify(a)); }catch(e){} }
   window.v2readFavs=readFavs; window.v2writeFavs=writeFavs;
+  /* not-interested works: original ltx.dismiss storage key, migrating legacy v2.dismissed */
+  function readDismissed(){
+    let arr=null, dirty=false;
+    try{ let raw=localStorage.getItem('ltx.dismiss'); if(raw!==null){ let a=JSON.parse(raw); if(Array.isArray(a)) arr=a; } }catch(e){}
+    if(arr===null){ try{ let raw=localStorage.getItem('v2.dismissed'); if(raw!==null){ let a=JSON.parse(raw); if(Array.isArray(a)){ arr=a; dirty=true; } } }catch(e){} }
+    let out=[], seen={};
+    (arr||[]).forEach(x=>{ let v=String(x==null?'':x); if(v && !seen[v]){ seen[v]=1; out.push(v); } });
+    if(dirty || (arr && out.length!==arr.length)){ try{ localStorage.setItem('ltx.dismiss',JSON.stringify(out)); }catch(e){} }
+    return out;
+  }
+  function writeDismissed(a){
+    let out=[], seen={};
+    (Array.isArray(a)?a:[]).forEach(x=>{ let v=String(x==null?'':x); if(v && !seen[v]){ seen[v]=1; out.push(v); } });
+    try{ localStorage.setItem('ltx.dismiss',JSON.stringify(out)); }catch(e){}
+    try{ localStorage.setItem('v2.dismissed',JSON.stringify(out)); }catch(e){}
+    return out;
+  }
+  window.v2readDismissed=readDismissed; window.v2writeDismissed=writeDismissed;
+  window.v2toggleDismissed=function(code){
+    code=String(code==null?'':code); if(!code) return false;
+    let arr=readDismissed(); let on=arr.indexOf(code)<0;
+    if(on) arr.push(code); else arr=arr.filter(x=>x!==code);
+    writeDismissed(arr);
+    return on;
+  };
+  window.v2requestDismiss=function(code){
+    code=String(code==null?'':code); if(!code) return;
+    let arr=readDismissed();
+    if(arr.indexOf(code)>=0){
+      window.v2toggleDismissed(code);
+      if(window.__v2apply && !/^\/movie\//i.test(location.pathname)) window.__v2apply();
+      toast('已取消不感兴趣（'+code+'）');
+      return;
+    }
+    let old=document.getElementById('v2dismissConfirm'); if(old) old.remove();
+    let ov=document.createElement('div');
+    ov.id='v2dismissConfirm'; ov.className='v2dl-overlay';
+    ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','dismiss-confirm-title');
+    ov.innerHTML='<div class="v2dl-box" style="width:min(380px,100%)">'+
+      '<div class="v2dl-h"><h2 id="dismiss-confirm-title">确认标记为不感兴趣？</h2><button class="v2dl-x v2dismiss-cancel" type="button" aria-label="关闭">×</button></div>'+
+      '<div class="v2dl-actions"><button class="v2dl-btn v2dismiss-cancel" type="button">取消</button><button class="v2dl-btn danger v2dismiss-confirm" type="button">确认</button></div></div>';
+    document.body.appendChild(ov);
+    let onKey=function(e){ if(e.key==='Escape') close(); };
+    function close(){ ov.remove(); document.removeEventListener('keydown',onKey); }
+    document.addEventListener('keydown',onKey);
+    ov.addEventListener('click',function(e){
+      if(e.target===ov || (e.target.closest && e.target.closest('.v2dismiss-cancel'))){ close(); return; }
+      if(e.target.closest && e.target.closest('.v2dismiss-confirm')){
+        window.v2toggleDismissed(code);
+        close();
+        try{ let cards=document.querySelectorAll('#v2simModal .v2card'); cards.forEach(c=>{ if((c.dataset.code||'')===code) c.remove(); }); }catch(e){}
+        if(window.__v2apply && !/^\/movie\//i.test(location.pathname)) window.__v2apply();
+        toast('已标记为不感兴趣（'+code+'）');
+      }
+    });
+    try{ let c=ov.querySelector('.v2dismiss-confirm'); if(c) c.focus(); }catch(e){}
+  };
   /* actor favorites / blacklist: original storage keys + legacy v2.actorFavs/v2.actorBlocks migration */
   const ACTOR_ALIAS={'森沢かな（飯岡かなこ）':'飯岡かなこ','森沢かな(飯岡かなこ)':'飯岡かなこ','RION':'安齋らら'};
   function normActorName(n){ n=String(n==null?'':n).trim(); return ACTOR_ALIAS[n]||n; }
@@ -1594,7 +1653,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
     let favs=new Set(readFavs());
     let favActors=new Set(window.v2readActorFavs?window.v2readActorFavs():[]);
     let blockedActors=new Set(window.v2readBlockedActors?window.v2readBlockedActors():[]);
-    let dismissed=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.dismissed')||'[]'); if(Array.isArray(a)) dismissed=new Set(a); }catch(e){}
+    let dismissed=new Set(readDismissed());
     let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
     let dlAll=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') dlAll.add(r.code); }); }catch(e){}
     let hd=P.hideDownloaded?dlAll:new Set();
@@ -1655,7 +1714,7 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
     let favs=new Set(readFavs());
     let favActors=new Set(window.v2readActorFavs?window.v2readActorFavs():[]);
     let blockedActors=new Set(window.v2readBlockedActors?window.v2readBlockedActors():[]);
-    let dismissed=new Set(); try{ let a=JSON.parse(localStorage.getItem('v2.dismissed')||'[]'); if(Array.isArray(a)) dismissed=new Set(a); }catch(e){}
+    let dismissed=new Set(readDismissed());
     let P={}; try{ P=window.v2readPrefs?window.v2readPrefs():{}; }catch(e){}
     let dlAll=new Set(); try{ let a=JSON.parse(localStorage.getItem('ltx.dlHistory')||'[]'); if(Array.isArray(a)) a.forEach(r=>{ if(r && r.code && r.ok!==false && r.via!=='copy') dlAll.add(r.code); }); }catch(e){}
     let hd=P.hideDownloaded?dlAll:new Set();
@@ -2001,9 +2060,9 @@ html[data-theme="light"] .v2gate-btn:hover{border-color:#9aa0aa;color:#111}
 })();
 </script>
 
-<script src="/v2.js?v=69" defer></script>
+<script src="/v2.js?v=70" defer></script>
 <script src="/v2-expect.js?v=2" defer></script>
-<script src="/v2-detail.js?v=8" defer></script>
-<script src="/v2-filter.js?v=2" defer></script>
+<script src="/v2-detail.js?v=9" defer></script>
+<script src="/v2-filter.js?v=3" defer></script>
 </body>
 </html>
