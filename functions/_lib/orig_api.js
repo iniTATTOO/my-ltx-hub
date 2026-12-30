@@ -911,6 +911,8 @@ async function handleComments(method, url, request, env, body) {
 
 const SUBMISSIONS_MAX_LINES = 200;
 const SUBMISSIONS_MAX_LINK = 2000;
+const SUBMISSIONS_RATE_WINDOW_MS = 10 * 60 * 1000;
+const SUBMISSIONS_RATE_MAX = 10;
 const SUBMISSION_CATALOG_INDEX = new WeakMap();
 
 // Mirrors the original submit dialog's code normalisation (uf in the frontend
@@ -1108,6 +1110,47 @@ async function submissionHashHex(text) {
   return out;
 }
 
+async function checkSubmissionRateLimit(env, request, user) {
+  const KV = env && env.LTX_KV;
+  if (!KV) return null;
+  const now = Date.now();
+  const accountUid = user && typeof user.uid === 'string' && user.uid ? user.uid : '';
+  const bucket = accountUid ? 'u:' + accountUid : 'ip:' + clientIpOf(request);
+  const key = 'rate:submission:' + bucket;
+  let recent = [];
+  try {
+    const stored = await KV.get(key, 'json');
+    if (Array.isArray(stored)) {
+      recent = stored
+        .map(Number)
+        .filter((t) => Number.isFinite(t) && t <= now && now - t < SUBMISSIONS_RATE_WINDOW_MS)
+        .sort((a, b) => a - b);
+    }
+  } catch (_) {}
+  if (recent.length >= SUBMISSIONS_RATE_MAX) {
+    const retryAfter = Math.max(1, Math.ceil((recent[0] + SUBMISSIONS_RATE_WINDOW_MS - now) / 1000));
+    return {
+      status: 429,
+      data: {
+        error: '提交过于频繁，请稍后重试',
+        reason: 'rate',
+        retry_after: retryAfter,
+      },
+    };
+  }
+  recent.push(now);
+  try {
+    await kvPut(KV, key, JSON.stringify(recent), {
+      expirationTtl: Math.ceil(SUBMISSIONS_RATE_WINDOW_MS / 1000),
+    });
+  } catch (_) {
+    // KV 8-hour-free-plan write exhaustion must not turn a normal submission
+    // into a rate-limit error; the submission write itself reports storage
+    // problems when it actually needs to persist the record.
+  }
+  return null;
+}
+
 async function handleSubmissions(method, url, request, env, body) {
   if (!(url.pathname === '/api/submissions' && method === 'POST')) return null;
   const KV = env && env.LTX_KV;
@@ -1129,6 +1172,8 @@ async function handleSubmissions(method, url, request, env, body) {
   const authorUid = author ? String(author.uid || '') : '';
   const authorName = author ? str(author.displayName, 80).trim() : '';
   const client = str(b.client, 128) || 'anon';
+  const rateLimited = await checkSubmissionRateLimit(env, request, author);
+  if (rateLimited) return rateLimited;
 
   let catalogIndex = null;
   try {
