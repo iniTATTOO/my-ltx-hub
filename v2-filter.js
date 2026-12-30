@@ -108,7 +108,7 @@
     var P = {}; try { P = window.v2readPrefs ? window.v2readPrefs() : {}; } catch (e) {}
     var favs = new Set(), dismissed = new Set();
     try { var a = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); if (Array.isArray(a)) favs = new Set(a); } catch (e) {}
-    try { var c = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); if (Array.isArray(c)) dismissed = new Set(c); } catch (e) {}
+    try { var c = window.v2readDismissed ? window.v2readDismissed() : JSON.parse(localStorage.getItem('ltx.dismiss') || '[]'); if (Array.isArray(c)) dismissed = new Set(c); } catch (e) {}
     var dl = dlSet();
     var hd = P.hideDownloaded ? dl : new Set();
     var since = 0;
