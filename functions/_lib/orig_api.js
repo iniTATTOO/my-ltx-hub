@@ -586,7 +586,14 @@ async function handleItems(method, url, request, env, body) {
     return { status: 200, data };
   }
   if (url.pathname === '/api/items/batch' && method === 'POST') {
-    return { status: 200, data: batchItems(catalog, body) };
+    try {
+      return { status: 200, data: batchItems(catalog, body) };
+    } catch (err) {
+      if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
+      if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
+      if (err && err.code === 'batchTooLarge') return { status: 413, data: { reason: 'batchTooLarge' } };
+      throw err;
+    }
   }
   return null;
 }

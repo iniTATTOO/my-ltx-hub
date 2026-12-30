@@ -13,6 +13,38 @@ const CATALOG_PATH = '/data/catalog.json';
 const PAGE_SIZE = 60;
 const TOP_ACTORS = 48;
 const TOP_LIMIT = 100;
+const BATCH_LIMIT = 10000;
+const BATCH_FIELDS = new Set([
+  'q',
+  'actor',
+  'actors',
+  'status',
+  'genres',
+  'maker',
+  'type',
+  'sub',
+  'solo',
+  't98',
+  'dateFrom',
+  'dateTo',
+  'dateField',
+  'dateTz',
+  'downloaded',
+  'downloadedCodes',
+  'sort',
+  'scoreWindow',
+  'trendWindow',
+  'recommend',
+  'randomSeed',
+  'hideActors',
+  'wantCodes',
+  'hideCodes',
+  'snapshot',
+  'limit',
+  'offset',
+  'locate',
+  'metadata',
+]);
 const SORT_FIELDS = new Set([
   'score',
   'trending',
@@ -342,6 +374,22 @@ function invalidQueryError() {
   return err;
 }
 
+function batchTooLargeError() {
+  const err = new Error('batchTooLarge');
+  err.code = 'batchTooLarge';
+  return err;
+}
+
+function validateBatchParams(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) throw invalidQueryError();
+  for (const key of Object.keys(p)) {
+    if (!BATCH_FIELDS.has(key)) throw invalidQueryError();
+  }
+  if (Object.prototype.hasOwnProperty.call(p, 'sub') && typeof p.sub !== 'boolean') {
+    throw invalidQueryError();
+  }
+}
+
 /**
  * Local trending score.  The original service exposes a live trend feed that
  * is not part of our own catalogue, so this derives a deterministic heat
@@ -626,6 +674,7 @@ function sortMatched(list, q, now) {
 }
 
 export function queryCatalog(catalog, rawParams, opts = {}) {
+  if (opts.batch) validateBatchParams(rawParams);
   const reverseParams = rawParams && typeof rawParams === 'object' ? rawParams : {};
   const q = normalizeParams(reverseParams, opts);
   if (Object.prototype.hasOwnProperty.call(reverseParams, 'snapshot') && reverseParams.snapshot !== undefined) {
@@ -691,13 +740,14 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   }
 
   const total = matched.length;
-  let pageOffset = q.offset;
-  if (q.locate) {
+  if (opts.batch && total > BATCH_LIMIT) throw batchTooLargeError();
+  let pageOffset = opts.batch ? 0 : q.offset;
+  if (!opts.batch && q.locate) {
     const locateCode = q.locate.toUpperCase();
     const locateIndex = matched.findIndex((p) => p.code.toUpperCase() === locateCode);
     if (locateIndex >= 0) pageOffset = Math.floor(locateIndex / q.limit) * q.limit;
   }
-  const page = matched.slice(pageOffset, pageOffset + q.limit);
+  const page = opts.batch ? matched : matched.slice(pageOffset, pageOffset + q.limit);
 
   // Personalised filters: counts reflect matched set.
   const statusCounts = { all: total, ok: 0, pending: 0 };
@@ -874,59 +924,8 @@ export function relatedItems(catalog, code, limit = 12) {
 }
 
 export function batchItems(catalog, body) {
-  let codes = [];
-  if (Array.isArray(body)) codes = body;
-  else if (body && typeof body === 'object') {
-    if (Array.isArray(body.codes)) codes = body.codes;
-    else if (Array.isArray(body.items)) {
-      for (const x of body.items) {
-        if (typeof x === 'string') codes.push(x);
-        else if (x && typeof x === 'object') {
-          const c = x.code || x;
-          if (x.resourceId !== undefined || x.linkId !== undefined) {
-            // lookup asks for a specific resource; item is still keyed by code
-            codes.push(typeof c === 'string' ? c : '');
-          } else if (typeof c === 'string') codes.push(c);
-        }
-      }
-    }
-  }
-  const seen = new Set();
-  const items = [];
-  for (const raw of codes) {
-    const code = String(raw || '').trim().toUpperCase();
-    if (!code || seen.has(code)) continue;
-    seen.add(code);
-    const p = catalog.byCode.get(code);
-    if (p) items.push(stripItemLink(p.item));
-  }
-  return {
-    items,
-    total: items.length,
-    offset: 0,
-    limit: items.length,
-    snapshot: catalog.snapshot,
-    metadataIncluded: false,
-    catalogTotal: catalog.catalogTotal,
-    baseTotal: items.length,
-    hasPending: catalog.hasPending,
-    detailsPending: catalog.globalCounts.detailsPending,
-    statusCounts: { all: items.length, ok: items.length, pending: 0 },
-    actorCounts: [],
-    genreCounts: [],
-    makerCounts: [],
-    typeCounts: [],
-    subCount: 0,
-    soloCount: 0,
-    t98Count: 0,
-    actors: [],
-    actorTotals: [],
-    genreTotals: [],
-    updated_at: catalog.updatedAt,
-    nyaa: catalog.nyaa,
-    avatars: {},
-    genres: {},
-  };
+  const data = queryCatalog(catalog, body, { batch: true, metadataIncluded: false });
+  return { items: data.items, snapshot: data.snapshot };
 }
 
 export function catalogSummary(catalog) {
