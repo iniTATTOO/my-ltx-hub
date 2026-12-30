@@ -7,6 +7,8 @@
  * expects from `/api/items` and `/api/items/query`.
  */
 
+import { foldHan } from './han-variants.js';
+
 const CATALOG_PATH = '/data/catalog.json';
 const PAGE_SIZE = 60;
 const TOP_ACTORS = 48;
@@ -137,7 +139,10 @@ function buildCatalog(raw) {
     const recency = 0.8 * Math.pow(2, -days / 30);
     const buzz = Math.min(0.2, ((Number(item.people) || 0) + (Number(item.likers) || 0)) * 0.02);
     const rank = Math.min(5, bayes + recency + buzz);
-    const searchText = [
+    const actorKeys = actors.map((a) => foldHan(a));
+    const genreKeys = genres.map((g) => foldHan(g));
+    const makerKey = foldHan(item.maker || '');
+    const searchText = foldHan([
       item.code || '',
       item.title || '',
       item.title_zh || '',
@@ -147,6 +152,7 @@ function buildCatalog(raw) {
       item.series || '',
     ]
       .join(' ')
+    )
       .toLowerCase();
     const linkText = [
       item.link,
@@ -166,6 +172,9 @@ function buildCatalog(raw) {
       index,
       actors,
       genres,
+      actorKeys,
+      genreKeys,
+      makerKey,
       code: item.code || '',
       codeLower: (item.code || '').toLowerCase(),
       title: item.title || '',
@@ -321,13 +330,22 @@ function normalizeParams(input, defaults) {
   const limit = Math.min(Math.max(1, parseIntSafe(p.limit, defaults.limit || PAGE_SIZE)), TOP_LIMIT);
   const offset = Math.max(0, parseIntSafe(p.offset, 0));
   const sortRaw = p.sort && typeof p.sort === 'object' ? p.sort : null;
+  const q = typeof p.q === 'string' ? p.q.trim() : '';
+  const actor = typeof p.actor === 'string' && p.actor ? p.actor : null;
+  const maker = typeof p.maker === 'string' && p.maker ? p.maker : null;
+  const hideActors = Array.isArray(p.hideActors) ? p.hideActors : [];
   return {
-    q: typeof p.q === 'string' ? p.q.trim() : '',
-    actor: typeof p.actor === 'string' && p.actor ? p.actor : null,
+    q,
+    qFolded: q ? foldHan(q).toLowerCase() : '',
+    actor,
+    actorKey: actor ? foldHan(actor) : null,
     actors,
+    actorKeys: actors ? actors.map((a) => foldHan(a)) : undefined,
     status,
     genres,
-    maker: typeof p.maker === 'string' && p.maker ? p.maker : null,
+    genreKeys: genres.map((g) => foldHan(g)),
+    maker,
+    makerKey: maker ? foldHan(maker) : null,
     type,
     sub: p.sub === true || p.sub === 1 || p.sub === '1',
     solo: p.solo === true || p.solo === 1 || p.solo === '1',
@@ -338,7 +356,8 @@ function normalizeParams(input, defaults) {
     downloadedCodes: Array.isArray(p.downloadedCodes) ? p.downloadedCodes : undefined,
     wantCodes: Array.isArray(p.wantCodes) ? p.wantCodes : undefined,
     hideCodes: Array.isArray(p.hideCodes) ? p.hideCodes : [],
-    hideActors: Array.isArray(p.hideActors) ? p.hideActors : [],
+    hideActors,
+    hideActorKeys: hideActors.map((a) => foldHan(a)),
     sort: {
       field: sortRaw && typeof sortRaw.field === 'string' ? sortRaw.field : (defaults.sortField || 'score'),
       dir: sortRaw && sortRaw.dir === 'asc' ? 'asc' : (sortRaw && sortRaw.dir === 'desc' ? 'desc' : (defaults.sortDir || 'desc')),
@@ -353,12 +372,12 @@ function matches(p, q, sets) {
   if (sets.want) {
     if (!sets.want.has(p.code.toUpperCase())) return false;
   }
-  if (q.actor && !p.actors.includes(q.actor)) return false;
-  if (sets.actors && !p.actors.some((a) => sets.actors.has(a))) return false;
+  if (q.actorKey && !p.actorKeys.includes(q.actorKey)) return false;
+  if (sets.actors && !p.actorKeys.some((a) => sets.actors.has(a))) return false;
   if (q.status === 'ok' && p.pending) return false;
   if (q.status === 'pending' && !p.pending) return false;
-  if (q.genres.length && !q.genres.every((g) => p.genres.includes(g))) return false;
-  if (q.maker && p.maker !== q.maker) return false;
+  if (q.genreKeys.length && !q.genreKeys.every((g) => p.genreKeys.includes(g))) return false;
+  if (q.makerKey && p.makerKey !== q.makerKey) return false;
   if (q.type && p.type !== q.type) return false;
   if (q.sub && !p.hasSub) return false;
   if (q.solo && !p.solo) return false;
@@ -373,9 +392,11 @@ function matches(p, q, sets) {
     }
   }
   if (sets.hideCodes && sets.hideCodes.has(p.code.toUpperCase())) return false;
-  if (sets.hideActors && p.actors.some((a) => sets.hideActors.has(a))) return false;
-  if (q.q) {
-    for (const token of q.q.toLowerCase().split(/\s+/).filter(Boolean)) {
+  // Blocking an actress hides her solo works only; multi-actress works stay
+  // visible (original r23_i4 behavior).
+  if (sets.hideActors && p.solo && p.actorKeys.some((a) => sets.hideActors.has(a))) return false;
+  if (q.qFolded) {
+    for (const token of q.qFolded.split(/\s+/).filter(Boolean)) {
       if (!p.searchText.includes(token)) return false;
     }
   }
@@ -425,10 +446,10 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const q = normalizeParams(rawParams, opts);
   const sets = {
     want: q.wantCodes ? new Set(q.wantCodes.map((c) => String(c).toUpperCase())) : null,
-    actors: q.actors && q.actors.length ? new Set(q.actors) : null,
+    actors: q.actorKeys && q.actorKeys.length ? new Set(q.actorKeys) : null,
     downloaded: q.downloaded && q.downloadedCodes ? new Set(q.downloadedCodes.map((c) => String(c).toUpperCase())) : null,
     hideCodes: q.hideCodes.length ? new Set(q.hideCodes.map((c) => String(c).toUpperCase())) : null,
-    hideActors: q.hideActors.length ? new Set(q.hideActors) : null,
+    hideActors: q.hideActorKeys.length ? new Set(q.hideActorKeys) : null,
   };
 
   let matched = catalog.prepared.filter((p) => matches(p, q, sets));

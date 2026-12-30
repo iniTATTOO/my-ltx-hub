@@ -12,6 +12,7 @@
  */
 
 import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem, loadPublicLists } from './catalog.js';
+import { foldHan } from './han-variants.js';
 
 const PROTOCOL = 'ltx-api-response-v1';
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -911,8 +912,8 @@ async function handleComments(method, url, request, env, body) {
 
 const SUBMISSIONS_MAX_LINES = 200;
 const SUBMISSIONS_MAX_LINK = 2000;
-const SUBMISSIONS_RATE_WINDOW_MS = 10 * 60 * 1000;
-const SUBMISSIONS_RATE_MAX = 10;
+const SUBMISSIONS_RATE_WINDOW_MS = 60 * 60 * 1000;
+const SUBMISSIONS_RATE_MAX = 1000;
 const SUBMISSION_CATALOG_INDEX = new WeakMap();
 
 // Mirrors the original submit dialog's code normalisation (uf in the frontend
@@ -1110,25 +1111,37 @@ async function submissionHashHex(text) {
   return out;
 }
 
-async function checkSubmissionRateLimit(env, request, user) {
+async function checkSubmissionRateLimit(env, request, user, submitted) {
   const KV = env && env.LTX_KV;
   if (!KV) return null;
   const now = Date.now();
+  const links = Math.max(1, Number(submitted) || 1);
   const accountUid = user && typeof user.uid === 'string' && user.uid ? user.uid : '';
   const bucket = accountUid ? 'u:' + accountUid : 'ip:' + clientIpOf(request);
-  const key = 'rate:submission:' + bucket;
+  const key = 'rate:submission:hour:' + bucket;
   let recent = [];
   try {
     const stored = await KV.get(key, 'json');
     if (Array.isArray(stored)) {
       recent = stored
-        .map(Number)
-        .filter((t) => Number.isFinite(t) && t <= now && now - t < SUBMISSIONS_RATE_WINDOW_MS)
-        .sort((a, b) => a - b);
+        .map((e) => (e && typeof e === 'object'
+          ? { at: Number(e.at), links: Math.max(1, Number(e.links) || 1) }
+          : null))
+        .filter((e) => e && Number.isFinite(e.at) && e.at <= now && now - e.at < SUBMISSIONS_RATE_WINDOW_MS)
+        .sort((a, b) => a.at - b.at);
     }
   } catch (_) {}
-  if (recent.length >= SUBMISSIONS_RATE_MAX) {
-    const retryAfter = Math.max(1, Math.ceil((recent[0] + SUBMISSIONS_RATE_WINDOW_MS - now) / 1000));
+  const used = recent.reduce((sum, e) => sum + e.links, 0);
+  if (used + links > SUBMISSIONS_RATE_MAX) {
+    let need = used + links - SUBMISSIONS_RATE_MAX;
+    let retryAfter = Math.ceil(SUBMISSIONS_RATE_WINDOW_MS / 1000);
+    for (const e of recent) {
+      need -= e.links;
+      if (need <= 0) {
+        retryAfter = Math.max(1, Math.ceil((e.at + SUBMISSIONS_RATE_WINDOW_MS - now) / 1000));
+        break;
+      }
+    }
     return {
       status: 429,
       data: {
@@ -1138,7 +1151,7 @@ async function checkSubmissionRateLimit(env, request, user) {
       },
     };
   }
-  recent.push(now);
+  recent.push({ at: now, links });
   try {
     await kvPut(KV, key, JSON.stringify(recent), {
       expirationTtl: Math.ceil(SUBMISSIONS_RATE_WINDOW_MS / 1000),
@@ -1172,7 +1185,9 @@ async function handleSubmissions(method, url, request, env, body) {
   const authorUid = author ? String(author.uid || '') : '';
   const authorName = author ? str(author.displayName, 80).trim() : '';
   const client = str(b.client, 128) || 'anon';
-  const rateLimited = await checkSubmissionRateLimit(env, request, author);
+  // The original r24 change log raises the hourly link submission limit to
+  // 1,000 lines, counted per submitted link rather than per request.
+  const rateLimited = await checkSubmissionRateLimit(env, request, author, links.length);
   if (rateLimited) return rateLimited;
 
   let catalogIndex = null;
@@ -1895,8 +1910,8 @@ async function handleLists(method, url, request, env, body) {
   if (isListsRoot && method === 'GET') {
     const scope = url.searchParams.get('scope') || 'public';
     const sort = url.searchParams.get('sort') || 'hot';
-    const q = str(url.searchParams.get('q'), 80).toLowerCase();
-    const author = str(url.searchParams.get('author'), 80).toLowerCase();
+    const q = foldHan(str(url.searchParams.get('q'), 80).toLowerCase());
+    const author = foldHan(str(url.searchParams.get('author'), 80).toLowerCase());
     const codeFilter = str(url.searchParams.get('code'), 64).toUpperCase();
     const limitRaw = Number.parseInt(url.searchParams.get('limit') || '20', 10);
     const offsetRaw = Number.parseInt(url.searchParams.get('offset') || '0', 10);
@@ -1952,12 +1967,12 @@ async function handleLists(method, url, request, env, body) {
       for (const s of seed) items.push(await seedListMeta(env, s, client, authUid));
       for (const rec of await kvPublicRecords(env)) items.push(kvListMeta(rec, metaOpts));
       if (q) {
-        items = items.filter((x) => (String(x.title || '') + ' ' + String(x.description || '')).toLowerCase().indexOf(q) !== -1);
+        items = items.filter((x) => foldHan((String(x.title || '') + ' ' + String(x.description || '')).toLowerCase()).indexOf(q) !== -1);
       }
       if (author) {
         items = items.filter((x) =>
           String(x.authorUid || '').toLowerCase() === author ||
-          String(x.authorName || '').toLowerCase().indexOf(author) !== -1
+          foldHan(String(x.authorName || '').toLowerCase()).indexOf(author) !== -1
         );
       }
       if (sort === 'new') items.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
