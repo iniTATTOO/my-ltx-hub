@@ -20,7 +20,7 @@
 | `sukebei.nyaa.si`（仅标题含 LTX 的发布） | 给缺链作品补 LTX 磁力链接；新增所有发现的 LTX 作品（不要求原站收录） | `scripts/sync_nyaa_ltx.py`：多排序 + 番号前缀搜索发现 LTX 种子，按 btih 与规范化番号去重；缺链作品自动补磁力链；新番号优先查原站 SSR 取元数据，原站没有时用种子标题建简化条目（后续由 JavDB 等补齐）；发现结果缓存于 `data/nyaa-ltx-cache.json`。本地可经系统代理运行：`LTX_PROXY=http://127.0.0.1:7897 python scripts/sync_nyaa_ltx.py` |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
 | `javdb.com` / `javdb570.com` | 补全既有作品的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 详情页 `/v/<vid>` 与搜索 `/search?q=<code>`，仅精确番号匹配、仅填空白字段、限速缓存；已知视频 ID 优先，搜索受游客限流时仍可持续回填。可选用已登录浏览器导出的 Cookie（`JAVDB_COOKIE_FILE` / `--cookie-file`，支持 JSON、Netscape 或 `name=value; ...`，或 `JAVDB_COOKIE` 环境变量），Cookie 仅在本地请求中使用，不写入目录、缓存或仓库 |
-| `www.javbus.com` | 补全仅带 JavBus 链接作品的题材、演员、片商、导演、日期、封面 | `scripts/fill_javbus_gaps.py`：抓取详情页 `/CODE`，类别标签映射回官方题材代码，仅填空白字段，逐条限速并缓存于 `data/javbus-gap-cache.json`；支持代理（`JAVBUS_PROXY` / `HTTPS_PROXY`） |
+| `www.javbus.com` | 补全缺少 JavDB 视频 ID 作品的题材、演员、片商、导演、日期、封面 | `scripts/fill_javbus_gaps.py`：抓取详情页 `/CODE`，类别标签映射回官方题材代码，仅填空白字段，逐条限速并缓存于 `data/javbus-gap-cache.json`；无 JavBus 链接的作品按番号 `/CODE` 直查（404 记录 7 天负缓存）；支持代理（`JAVBUS_PROXY` / `HTTPS_PROXY`） |
 | `www.subtitlecat.com` | 补全中文字幕下载链接 | 搜索页 + 字幕页，完整番号匹配且仅接受 zh-CN / zh-TW / chs |
 | `cf.javfree.me` | 补全长截图 | 探测 `HLIC/<CODE>-demosaic.jpeg`，经 `/api/img` 代理 |
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |

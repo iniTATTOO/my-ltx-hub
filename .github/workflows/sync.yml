@@ -54,7 +54,7 @@ jobs:
       - name: 从 JavBus 补齐缺失元数据（仅既有作品，仅填空白字段）
         continue-on-error: true
         timeout-minutes: 6
-        run: python scripts/fill_javbus_gaps.py --limit 120 --budget 200 --gap 0.8
+        run: python scripts/fill_javbus_gaps.py --limit 120 --budget 200 --gap 0.8 --try-code-url --missing-ttl 7
 
       - name: 从 SubtitleCat / JavFree 补齐字幕与长截图
         continue-on-error: true

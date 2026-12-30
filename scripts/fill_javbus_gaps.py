@@ -35,16 +35,26 @@ RE_TAG = re.compile(r"<[^>]+>")
 RE_WS = re.compile(r"[\s　]+")
 
 # JavBus uses a mix of traditional/simplified Chinese and a few labels that
-# differ from JavDB's category names. Map only clear synonyms to official codes.
-LABEL_ALIASES = {
-    "紧缚": "c6=31",          # 緊縛
-    "纪录片": "c7=97",        # 紀錄片
-    "アクメ・オーガズム": "c1=360",  # 絕頂高潮
-    "成熟的女人": "c4=15",     # 熟女
-    "打手槍": "c5=102",       # 手淫
-    "偶像藝人": "c2=32",      # 偶像
-    "通姦": "c1=51",          # 出軌
-    "性奴": "c1=149",         # 奴隸
+# differ from JavDB's category names. Map only clear synonyms to official codes
+# (or lists of codes); keys are normalized by norm_label() below.
+LABEL_ALIASES_RAW = {
+    "紧缚": ["c6=31"],          # 緊縛
+    "纪录片": ["c7=97"],        # 紀錄片
+    "アクメ・オーガズム": ["c1=360"],  # 絕頂高潮
+    "成熟的女人": ["c4=15"],     # 熟女
+    "打手槍": ["c5=102"],       # 手淫
+    "偶像藝人": ["c2=32"],      # 偶像
+    "通姦": ["c1=51"],          # 出軌
+    "性奴": ["c1=149"],         # 奴隸
+    "偷窥": ["c1=145"],         # 偷窺
+    "护士": ["c2=115"],         # 護士
+    "キス・接吻": ["c5=124"],    # 接吻
+    "肛交": ["c5=74"],          # 肛門・肛交
+    "肛内中出": ["c5=74", "c5=18"],  # 肛門・肛交 + 中出
+    "野外・露出": ["c6=66", "c6=159"],  # 戶外 + 露出
+    "デカチン・巨根": ["c4=98"],  # 巨大陰莖
+    "花癡": ["c2=48"],          # 蕩婦
+    "ビッチ": ["c2=48"],        # 蕩婦
 }
 
 
@@ -59,6 +69,9 @@ def clean_text(h):
 def norm_label(s):
     s = unicodedata.normalize("NFKC", clean_text(s or "")).lower()
     return re.sub(r"[\s\-_/・。、，,.!！?？:：;；「」『』()（）【】\[\]〜~…&＆×]", "", s)
+
+
+LABEL_ALIASES = {norm_label(k): v for k, v in LABEL_ALIASES_RAW.items()}
 
 
 def make_genre_map(genres):
@@ -99,25 +112,39 @@ def proxy_from_env():
 
 def fetch_html(url, proxy=""):
     cmd = ["curl", "-sS", "-L", "-m", "30", "--compressed", "-A", UA,
-           "-H", "Accept-Language: zh-CN,zh;q=0.9", "-H", "Accept: text/html,application/xhtml+xml"]
+           "-H", "Accept-Language: zh-CN,zh;q=0.9", "-H", "Accept: text/html,application/xhtml+xml",
+           "-w", "\n__HTTP_STATUS__%{http_code}"]
     if proxy:
         cmd += ["--proxy", proxy]
     cmd.append(url)
     r = subprocess.run(cmd, capture_output=True, timeout=45)
     if r.returncode != 0:
         raise RuntimeError("curl exit %s: %s" % (r.returncode, r.stderr.decode("utf-8", "ignore")[:120]))
-    return r.stdout.decode("utf-8", "ignore")
+    text = r.stdout.decode("utf-8", "ignore")
+    status = 0
+    marker = "\n__HTTP_STATUS__"
+    if marker in text:
+        text, st = text.rsplit(marker, 1)
+        try:
+            status = int(st.strip() or 0)
+        except ValueError:
+            status = 0
+    return status, text
 
 
-def javbus_url(item):
+def javbus_url(item, allow_code=False):
     u = str(item.get("url") or "").strip()
-    if "javbus.com" not in u:
-        return ""
-    p = urllib.parse.urlparse(u)
-    path = p.path.rstrip("/")
-    if not path or path == "/":
-        return ""
-    return BASE + path
+    if "javbus.com" in u:
+        p = urllib.parse.urlparse(u)
+        path = p.path.rstrip("/")
+        if not path or path == "/":
+            return ""
+        return BASE + path
+    if allow_code:
+        code = str(item.get("code") or "").strip().upper()
+        if re.match(r"^[0-9A-Z][0-9A-Z-]*\d$", code):
+            return BASE + "/" + urllib.parse.quote(code)
+    return ""
 
 
 def parse_detail(html):
@@ -159,13 +186,15 @@ def parse_detail(html):
     return out
 
 
-def is_blocked(html):
-    if not html:
+def is_rate_limited(status, html):
+    if status in (403, 429, 503):
         return True
-    low = html[:4000].lower()
-    if "just a moment" in low or "cf-chl" in low or "access denied" in low:
-        return True
-    return "識別碼:" not in html and "识别码:" not in html
+    low = (html or "")[:4000].lower()
+    return "just a moment" in low or "cf-chl" in low or "access denied" in low
+
+
+def has_detail(html):
+    return "識別碼:</span>" in html or "识别码:</span>" in html
 
 
 def score_gap(item):
@@ -201,9 +230,10 @@ def apply_fields(item, d, genre_map, stats):
         codes = []
         for label in d["labels"]:
             key = norm_label(label)
-            code = genre_map.get(key) or LABEL_ALIASES.get(key)
-            if code and code not in codes:
-                codes.append(code)
+            mapped = [genre_map[key]] if genre_map.get(key) else LABEL_ALIASES.get(key, [])
+            for code in mapped:
+                if code and code not in codes:
+                    codes.append(code)
         if codes:
             item["genres"] = codes
             stats["genres"] = stats.get("genres", 0) + 1
@@ -224,6 +254,10 @@ def main():
     ap.add_argument("--budget", type=float, default=240)
     ap.add_argument("--gap", type=float, default=0.6)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--try-code-url", action="store_true",
+                    help="also try JavBus /CODE for items without a JavBus URL (or with a non-JavBus URL)")
+    ap.add_argument("--missing-ttl", type=float, default=7.0,
+                    help="days to remember JavBus code-direct misses (default 7)")
     args = ap.parse_args()
     proxy = proxy_from_env()
     data = json.load(open(DATA, encoding="utf-8-sig"))
@@ -236,11 +270,19 @@ def main():
     except Exception:
         cache = {}
     by_code = cache.setdefault("by_code", {})
+    not_found = cache.setdefault("not_found", {})
+    now_ts = int(time.time())
     stats = {}
     changed_any = False
     targets = []
     for it in items:
-        if not javbus_url(it):
+        has_bus_url = "javbus.com" in str(it.get("url") or "")
+        if not javbus_url(it, args.try_code_url):
+            continue
+        if args.try_code_url and not has_bus_url and it.get("genres") and it.get("cover"):
+            # Code-direct probing is only for items that still lack a genre or
+            # cover; do not crawl thousands of otherwise-complete items merely
+            # because they miss an optional director field.
             continue
         g = score_gap(it)
         if g > 0:
@@ -256,27 +298,41 @@ def main():
             continue
         d = by_code.get(code)
         if isinstance(d, dict):
+            not_found.pop(code, None)
             cached_hits += 1
             if apply_fields(it, d, genre_map, stats):
                 changed_any = True
     pending = []
+    skipped_missing = 0
     for g, _, it in targets:
         code = str(it.get("code") or "").strip().upper()
         if code and not isinstance(by_code.get(code), dict):
+            seen = not_found.get(code)
+            if seen and args.missing_ttl > 0 and now_ts - int(seen) < args.missing_ttl * 86400:
+                skipped_missing += 1
+                continue
             pending.append((code, it))
+    if skipped_missing:
+        stats["_recent_not_found"] = skipped_missing
     for code, it in pending:
         if fetched >= args.limit or time.time() - t0 > args.budget:
             break
-        url = javbus_url(it)
+        url = javbus_url(it, args.try_code_url)
         try:
-            html = fetch_html(url, proxy)
-            if is_blocked(html):
+            status, html = fetch_html(url, proxy)
+            if is_rate_limited(status, html):
                 failed += 1
-                stats["_fetch_failed"] = stats.get("_fetch_failed", 0) + 1
-                print("WARN blocked", code, len(html), flush=True)
+                stats["_rate_limited"] = stats.get("_rate_limited", 0) + 1
+                print("WARN rate-limited", code, "status", status, flush=True)
                 if failed >= 5:
                     break
                 time.sleep(max(2.0, args.gap))
+                continue
+            if not has_detail(html):
+                not_found[code] = int(time.time())
+                stats["_no_detail"] = stats.get("_no_detail", 0) + 1
+                print("skip", code, "status", status, "no JavBus detail", flush=True)
+                time.sleep(args.gap)
                 continue
             failed = 0
             d = parse_detail(html)
@@ -287,6 +343,7 @@ def main():
                     break
                 time.sleep(max(2.0, args.gap))
                 continue
+            not_found.pop(code, None)
             by_code[code] = d
             fetched += 1
             if apply_fields(it, d, genre_map, stats):
