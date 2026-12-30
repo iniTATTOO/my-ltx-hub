@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "movies.json"
 DST = ROOT / "data" / "catalog.json"
+EXTRA_GENRES = Path(__file__).resolve().parent / "genre-dictionary-extra.json"
 
 # Hosts the browser can load directly (same as the original site's SSR output).
 DIRECT_IMAGE_HOSTS = {
@@ -79,7 +80,7 @@ ITEM_FIELDS = (
     "series",
 )
 
-GENRE_KEY_RE = re.compile(r"^c\d+=\d+$")
+GENRE_KEY_RE = re.compile(r"^(?:c\d+=\d+|tag=[A-Za-z0-9_\-+/]+={0,2})$")
 PLACEHOLDER_ACTORS = {
     "n", "a", "n/a", "na", "unknown", "未知", "不明", "（未知女优）", "(未知女优)", "未知女优", "-", "—",
 }
@@ -97,7 +98,29 @@ def valid_actor_name(name) -> bool:
     return True
 
 
-def clean_genres(raw: dict) -> dict:
+def load_extra_genres() -> dict:
+    """Original-site dictionary entries that the local mirror does not carry."""
+    if not EXTRA_GENRES.exists():
+        return {}
+    try:
+        src = json.loads(EXTRA_GENRES.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise SystemExit(f"cannot read {EXTRA_GENRES}: {exc}")
+    if not isinstance(src, dict):
+        raise SystemExit(f"{EXTRA_GENRES} must contain an object")
+    out = {}
+    for key, value in src.items():
+        if not isinstance(key, str) or not GENRE_KEY_RE.match(key):
+            continue
+        if not isinstance(value, list) or len(value) < 2:
+            continue
+        if not all(isinstance(x, str) and x for x in value[:2]):
+            continue
+        out[key] = value
+    return out
+
+
+def clean_genres(raw: dict, extra: dict | None = None) -> dict:
     """Keep only real genre-code dictionaries (c1=103 -> [zh, en, ja]).
 
     Mirrors occasionally add tag-like keys ("短髮": ["短髮", ...]) that the
@@ -116,6 +139,9 @@ def clean_genres(raw: dict) -> dict:
         if not all(isinstance(x, str) and x for x in value[:2]):
             continue
         out[key] = value
+    for key, value in (extra or {}).items():
+        if isinstance(key, str) and GENRE_KEY_RE.match(key):
+            out[key] = value
     return out
 
 
@@ -149,6 +175,7 @@ def main() -> None:
         sys.exit(f"missing {SRC}")
     raw = json.loads(SRC.read_text(encoding="utf-8"))
     items = raw.get("items") or []
+    extra_genres = load_extra_genres()
     actor_counts = Counter()
     genre_counts = Counter()
     for it in items:
@@ -171,7 +198,7 @@ def main() -> None:
     out = {
         "avatars": {k: direct_image(v) for k, v in (raw.get("avatars") or {}).items()},
         "buzz": raw.get("buzz") or {},
-        "genres": clean_genres(raw),
+        "genres": clean_genres(raw, extra_genres),
         "nyaa": raw.get("nyaa"),
         "updated_at": updated_ms,
         "actorTotals": actor_list,

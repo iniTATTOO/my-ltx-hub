@@ -274,6 +274,7 @@ function buildCatalog(raw) {
   }
 
   const { actorTotals, avatars } = buildActorMeta(raw, prepared);
+  const actorNames = new Set(actorTotals.map(([name]) => name));
   const genreTotals = Array.isArray(raw.genreTotals) ? raw.genreTotals : [];
   const genres = raw.genres && typeof raw.genres === 'object' ? raw.genres : {};
   const nyaa = raw.nyaa ?? null;
@@ -288,6 +289,7 @@ function buildCatalog(raw) {
     catalogTotal: items.length,
     globalCounts,
     actorTotals,
+    actorNames,
     avatars,
     genreTotals,
     genres,
@@ -311,13 +313,23 @@ function buildActorMeta(raw, prepared) {
     }
     totals = [...map.entries()].sort((a, b) => b[1] - a[1]);
   }
-  totals = totals.slice(0, TOP_ACTORS);
   const avatarsRaw = raw.avatars && typeof raw.avatars === 'object' ? raw.avatars : {};
   const avatars = {};
-  for (const [name] of totals) {
-    if (avatarsRaw[name]) avatars[name] = avatarsRaw[name];
+  // The upstream API ships its full avatar map as-is, including entries for
+  // actors that are not present in actorTotals.  SSR narrows this to the top
+  // actors separately.
+  for (const [name, url] of Object.entries(avatarsRaw)) {
+    if (url) avatars[name] = url;
   }
   return { actorTotals: totals, avatars };
+}
+
+function pickAvatars(all, names) {
+  const out = {};
+  for (const [name] of names) {
+    if (all[name]) out[name] = all[name];
+  }
+  return out;
 }
 
 function stripSsrItem(item) {
@@ -768,9 +780,11 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     }
     if (p.type) typeCountsMap.set(p.type, (typeCountsMap.get(p.type) || 0) + 1);
     for (const actor of new Set(p.actors)) {
+      if (catalog.actorNames && !catalog.actorNames.has(actor)) continue;
       actorCountsMap.set(actor, (actorCountsMap.get(actor) || 0) + 1);
     }
     for (const genre of new Set(p.genres)) {
+      if (!Object.prototype.hasOwnProperty.call(catalog.genres, genre)) continue;
       genreCountsMap.set(genre, (genreCountsMap.get(genre) || 0) + 1);
     }
     if (p.maker) makerCountsMap.set(p.maker, (makerCountsMap.get(p.maker) || 0) + 1);
@@ -791,6 +805,8 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const metadataIncluded = opts.metadataIncluded ?? (rawParams && rawParams.metadata !== false);
   const ssrMeta = !!opts.ssrMeta;
   const includeMeta = metadataIncluded || ssrMeta;
+  const ssrActorTotals = ssrMeta ? catalog.actorTotals.slice(0, TOP_ACTORS) : null;
+  const ssrAvatars = ssrMeta ? pickAvatars(catalog.avatars, ssrActorTotals) : null;
 
   const base = {
     items: page.map((p) => {
@@ -811,19 +827,19 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     hasPending: catalog.hasPending,
     detailsPending,
     statusCounts,
-    actorCounts: ssrMeta ? catalog.actorTotals : [...actorCountsMap.entries()],
+    actorCounts: ssrMeta ? ssrActorTotals : [...actorCountsMap.entries()],
     genreCounts: ssrMeta ? [] : [...genreCountsMap.entries()],
     makerCounts: ssrMeta ? [] : [...makerCountsMap.entries()],
     typeCounts,
     subCount,
     soloCount,
     t98Count,
-    actors: metadataIncluded || ssrMeta ? catalog.actorTotals : [],
-    actorTotals: metadataIncluded || ssrMeta ? catalog.actorTotals : [],
+    actors: metadataIncluded || ssrMeta ? (ssrMeta ? ssrActorTotals : catalog.actorTotals) : [],
+    actorTotals: metadataIncluded || ssrMeta ? (ssrMeta ? ssrActorTotals : catalog.actorTotals) : [],
     genreTotals: metadataIncluded && !opts.ssrMeta ? catalog.genreTotals : [],
     updated_at: catalog.updatedAt,
     nyaa: ssrMeta ? null : catalog.nyaa,
-    avatars: metadataIncluded || ssrMeta ? catalog.avatars : {},
+    avatars: metadataIncluded || ssrMeta ? (ssrMeta ? ssrAvatars : catalog.avatars) : {},
     genres: metadataIncluded || ssrMeta ? catalog.genres : {},
   };
   if (trendMap) {

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -23,6 +24,8 @@ ROOT = __file__.rsplit("\\scripts\\", 1)[0].rsplit("/scripts/", 1)[0]
 DEFAULT_DATA = ROOT + "/data/movies.json"
 PLACEHOLDER = re.compile(r"(noimage_|logo_|placeholder|now_printing|nowprinting)", re.I)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_catalog import load_extra_genres
 
 
 def norm_code(code: object) -> str:
@@ -53,7 +56,8 @@ def main() -> int:
     if not isinstance(items, list) or not items:
         print("AUDIT FAIL: missing items")
         return 1
-    genres = data.get("genres") or {}
+    genres = dict(data.get("genres") or {})
+    genres.update(load_extra_genres())
     issues = []
     code_owner: dict[str, str] = {}
     fp_owner: dict[tuple, str] = {}

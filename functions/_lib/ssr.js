@@ -230,10 +230,13 @@ function card(item, opts = {}) {
 
 function homeMarkup(catalog, firstPage, actor) {
   const actorRows = [];
+  const sidebarActors = Array.isArray(firstPage.actorTotals)
+    ? firstPage.actorTotals
+    : catalog.actorTotals.slice(0, 48);
   actorRows.push(
     `<a class="ssr-actor-row sep${actor ? '' : ' on'}" href="/"><span class="ssr-ava ssr-ava-all">★</span><span class="ssr-actor-name">全部</span><span class="ssr-actor-cnt">${catalog.catalogTotal}</span></a>`
   );
-  for (const [name, count] of catalog.actorTotals) {
+  for (const [name, count] of sidebarActors) {
     const av = catalog.avatars[name];
     const img = av
       ? `<img class="ssr-ava" src="${esc(av)}" alt="" loading="lazy" decoding="async">`
