@@ -471,7 +471,7 @@
     if (old) { old.remove(); return; }
     var f = document.createElement('iframe');
     f.id = 'v2prefsFrame';
-    f.src = '/v2prefs.html?embed=1&v=8';
+    f.src = '/v2prefs.html?embed=1&v=9';
     f.title = '外观与偏好';
     f.style.cssText = 'position:fixed;top:84px;right:0;width:320px;height:calc(100vh - 84px);border:0;background:#0f1013;z-index:9000';
     var ov = document.createElement('div');
@@ -526,9 +526,11 @@
   };
 })();
 
-/* v2 preferences: read v2.prefs and apply the parts that affect card rendering */
+/* v2 preferences: original ltx.prefs / ltx.theme storage with legacy v2.prefs migration and clone-only fields */
 (function () {
-  var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, autoTranslate: true, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: false };
+  var DEF = { theme: 'dark', cover: 'portrait', layout: 'waterfall', dmmCover: false, pureCover: false, origTitle: false, autoTranslate: true, addedTime: true, detailLinks: true, subtitleBadge: true, hideDownloaded: false, hideFavorites: false, unfavAfterDownload: false, shortEd2k: true };
+  var PREF_KEY = 'ltx.prefs', THEME_KEY = 'ltx.theme';
+  var ORIG_DEF = { cleanNames: true, removeWantedOnDownload: false, askResourceOnDownload: true, downloadSubtitle: false, originalTitle: false, showAdded: true, showDetail: true, showSubtitle: true, hideDownloaded: false, hideWanted: false, dmmCover: false, cleanCover: false, browseMode: 'waterfall', coverMode: 'portrait' };
   try {
     var stx = document.createElement('style'); stx.id = 'v2prefs-style';
     stx.textContent = '.v2extra{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 2px;font-size:11px;color:#8f8f99}.v2added{font-size:11px;color:#8f8f99}.v2dlink{font-size:11px}.v2dlink a{color:#9aa0ad;text-decoration:none}.v2dlink a:hover{color:#ff5c7a}.v2sub{position:absolute;top:34px;left:8px;z-index:4;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:rgba(255,92,122,.92);color:#fff;font-size:12px;font-weight:700;text-decoration:none}';
@@ -536,7 +538,51 @@
   } catch (e) {}
   window.v2readPrefs = function () {
     var P = {}; for (var k in DEF) P[k] = DEF[k];
-    try { var s = JSON.parse(localStorage.getItem('v2.prefs') || '{}'); for (var k2 in s) if (k2 in P) P[k2] = s[k2]; } catch (e) {}
+    var legacy = null;
+    try { legacy = JSON.parse(localStorage.getItem('v2.prefs') || 'null'); } catch (e) {}
+    if (legacy && (typeof legacy !== 'object' || Array.isArray(legacy))) legacy = null;
+    if (legacy) { for (var k2 in legacy) if (k2 in P) P[k2] = legacy[k2]; }
+    var orig = null;
+    try { orig = JSON.parse(localStorage.getItem(PREF_KEY) || 'null'); } catch (e) {}
+    if (orig && (typeof orig !== 'object' || Array.isArray(orig))) orig = null;
+    if (!orig && legacy) {
+      // one-time migration from the legacy clone prefs key into original ltx.prefs
+      orig = {};
+      for (var od in ORIG_DEF) orig[od] = ORIG_DEF[od];
+      if (typeof legacy.shortEd2k === 'boolean') orig.cleanNames = legacy.shortEd2k;
+      if (typeof legacy.unfavAfterDownload === 'boolean') orig.removeWantedOnDownload = legacy.unfavAfterDownload;
+      if (typeof legacy.origTitle === 'boolean') orig.originalTitle = legacy.origTitle;
+      if (typeof legacy.addedTime === 'boolean') orig.showAdded = legacy.addedTime;
+      if (typeof legacy.detailLinks === 'boolean') orig.showDetail = legacy.detailLinks;
+      if (typeof legacy.subtitleBadge === 'boolean') orig.showSubtitle = legacy.subtitleBadge;
+      if (typeof legacy.hideDownloaded === 'boolean') orig.hideDownloaded = legacy.hideDownloaded;
+      if (typeof legacy.hideFavorites === 'boolean') orig.hideWanted = legacy.hideFavorites;
+      if (typeof legacy.dmmCover === 'boolean') orig.dmmCover = legacy.dmmCover;
+      if (typeof legacy.pureCover === 'boolean') orig.cleanCover = legacy.pureCover;
+      if (legacy.layout === 'paged' || legacy.layout === 'pagination') orig.browseMode = 'pagination';
+      if (legacy.cover === 'landscape') orig.coverMode = 'landscape';
+      try { localStorage.setItem(PREF_KEY, JSON.stringify(orig)); } catch (e) {}
+    }
+    if (orig) {
+      if (typeof orig.cleanNames === 'boolean') P.shortEd2k = orig.cleanNames;
+      if (typeof orig.removeWantedOnDownload === 'boolean') P.unfavAfterDownload = orig.removeWantedOnDownload;
+      if (typeof orig.originalTitle === 'boolean') P.origTitle = orig.originalTitle;
+      if (typeof orig.showAdded === 'boolean') P.addedTime = orig.showAdded;
+      if (typeof orig.showDetail === 'boolean') P.detailLinks = orig.showDetail;
+      if (typeof orig.showSubtitle === 'boolean') P.subtitleBadge = orig.showSubtitle;
+      if (typeof orig.hideDownloaded === 'boolean') P.hideDownloaded = orig.hideDownloaded;
+      if (typeof orig.hideWanted === 'boolean') P.hideFavorites = orig.hideWanted;
+      if (typeof orig.dmmCover === 'boolean') P.dmmCover = orig.dmmCover;
+      if (typeof orig.cleanCover === 'boolean') P.pureCover = orig.cleanCover;
+      if (orig.browseMode === 'pagination' || orig.browseMode === 'waterfall') P.layout = orig.browseMode === 'pagination' ? 'paged' : 'waterfall';
+      if (orig.coverMode === 'landscape' || orig.coverMode === 'portrait') P.cover = orig.coverMode;
+    }
+    var th = null; try { th = localStorage.getItem(THEME_KEY); } catch (e) {}
+    if (th !== 'dark' && th !== 'light' && th !== 'system') {
+      th = (legacy && (legacy.theme === 'dark' || legacy.theme === 'light' || legacy.theme === 'system')) ? legacy.theme : null;
+      if (th) { try { localStorage.setItem(THEME_KEY, th); } catch (e) {} }
+    }
+    if (th) P.theme = th;
     if (window.v2syncListPickUI) window.v2syncListPickUI();
     return P;
   };
@@ -663,6 +709,10 @@
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'v2prefs') { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); }
     else if (e.data.type === 'v2prefs-nav') { /* handled inside the prefs iframe; never reload the page */ }
+  });
+  window.addEventListener('storage', function (e) {
+    if (!e || (e.key !== 'ltx.prefs' && e.key !== 'ltx.theme' && e.key !== 'v2.prefs')) return;
+    try { window.v2applyPrefs(); if (window.__v2apply) window.__v2apply(); } catch (err) {}
   });
   try {
     if (window.matchMedia) {
