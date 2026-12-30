@@ -5,7 +5,8 @@
 Exit non-zero for data that must never be published:
   * an item without a valid ed2k/magnet download link;
   * duplicate normalized codes or duplicate resource fingerprints;
-  * placeholder covers or unknown genre codes (local:* tags are allowed).
+  * placeholder covers or unknown genre codes (local:* tags are allowed);
+  * placeholder cast names such as N/A, N, A or unknown labels.
 
 Missing optional metadata (score, date, actor, etc.) is reported as a warning
 but does not fail the workflow.
@@ -26,6 +27,7 @@ PLACEHOLDER = re.compile(r"(noimage_|logo_|placeholder|now_printing|nowprinting)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_catalog import load_extra_genres
+from actor_utils import valid_actor_name
 
 
 def norm_code(code: object) -> str:
@@ -137,6 +139,9 @@ def main() -> int:
         for g in it.get("genres") or []:
             if not isinstance(g, str) or (g not in genres and not g.startswith("local:")):
                 fail("bad_genre", code, repr(g))
+        for a in it.get("actors") or []:
+            if not valid_actor_name(a):
+                fail("placeholder_actor", code, repr(a))
         date = str(it.get("date") or "")
         if date and not DATE_RE.fullmatch(date):
             fail("bad_date", code, date)

@@ -23,6 +23,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data" / "movies.json"
 DST = ROOT / "data" / "catalog.json"
 EXTRA_GENRES = Path(__file__).resolve().parent / "genre-dictionary-extra.json"
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+
+from actor_utils import UNKNOWN_ACTOR, clean_actors, valid_actor_name
 
 # Hosts the browser can load directly (same as the original site's SSR output).
 DIRECT_IMAGE_HOSTS = {
@@ -81,21 +85,6 @@ ITEM_FIELDS = (
 )
 
 GENRE_KEY_RE = re.compile(r"^(?:c\d+=\d+|tag=[A-Za-z0-9_\-+/]+={0,2})$")
-PLACEHOLDER_ACTORS = {
-    "n", "a", "n/a", "na", "unknown", "未知", "不明", "（未知女优）", "(未知女优)", "未知女优", "-", "—",
-}
-
-
-def valid_actor_name(name) -> bool:
-    """Drop placeholder cast names (N/A, single ASCII letters, unknown)."""
-    s = str(name or "").strip()
-    if not s:
-        return False
-    if s.lower() in PLACEHOLDER_ACTORS:
-        return False
-    if len(s) == 1 and s.isascii() and s.isalpha():
-        return False
-    return True
 
 
 def load_extra_genres() -> dict:
@@ -147,6 +136,8 @@ def clean_genres(raw: dict, extra: dict | None = None) -> dict:
 
 def slim_item(item: dict) -> dict:
     out = {k: item[k] for k in ITEM_FIELDS if k in item}
+    if "actors" in out:
+        out["actors"] = clean_actors(out.get("actors"))
     if "cover" in out:
         out["cover"] = direct_image(out["cover"])
     if "shot" in out:
@@ -178,14 +169,20 @@ def main() -> None:
     extra_genres = load_extra_genres()
     actor_counts = Counter()
     genre_counts = Counter()
+    unknown_actor_count = 0
     for it in items:
-        for a in (it.get("actors") or []):
-            if a and valid_actor_name(a):
-                actor_counts[str(a)] += 1
+        actors = clean_actors(it.get("actors"))
+        if actors:
+            for a in actors:
+                actor_counts[a] += 1
+        else:
+            unknown_actor_count += 1
         for g in (it.get("genres") or []):
             if g:
                 genre_counts[str(g)] += 1
     actor_list = [[k, v] for k, v in actor_counts.most_common()]
+    if unknown_actor_count:
+        actor_list.append([UNKNOWN_ACTOR, unknown_actor_count])
     genre_list = [[k, v] for k, v in genre_counts.most_common()]
     updated_raw = raw.get("updated_at")
     if isinstance(updated_raw, str) and updated_raw:
@@ -196,7 +193,11 @@ def main() -> None:
     else:
         updated_ms = updated_raw
     out = {
-        "avatars": {k: direct_image(v) for k, v in (raw.get("avatars") or {}).items()},
+        "avatars": {
+            k: direct_image(v)
+            for k, v in (raw.get("avatars") or {}).items()
+            if valid_actor_name(k)
+        },
         "buzz": raw.get("buzz") or {},
         "genres": clean_genres(raw, extra_genres),
         "nyaa": raw.get("nyaa"),

@@ -61,6 +61,9 @@ jobs:
         continue-on-error: true
         run: python scripts/backfill_subtitles_shots.py --subtitle-limit 40 --shot-limit 200 --budget 240
 
+      - name: 清理占位演员并重建演员字典
+        run: python scripts/clean_actors.py
+
       - name: 压缩目录数据
         run: python -c "import gzip; raw=open('data/movies.json','rb').read(); open('data/movies.json.gz','wb').write(gzip.compress(raw,9))"
 

@@ -18,6 +18,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data", "movies.json")
 SUBCHK = os.path.join(ROOT, "data", "subtitle-checked.json")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from actor_utils import clean_actors
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
@@ -163,11 +166,12 @@ def parse_detail(html, url):
     genres_raw = field(html, "類別")
     actors_raw = field(html, "演員")
 
-    actors = []
+    raw_actors = []
     for a in re.split(r"[,、/]", actors_raw):
         a = a.strip()
         if a and not a.isdigit() and len(a) <= 24:
-            actors.append(a)
+            raw_actors.append(a)
+    actors = clean_actors(raw_actors)
 
     genres = [g.strip() for g in re.split(r"[,、]", genres_raw) if g.strip()][:8]
 

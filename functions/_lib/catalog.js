@@ -14,6 +14,74 @@ const PAGE_SIZE = 60;
 const TOP_ACTORS = 48;
 const TOP_LIMIT = 100;
 const BATCH_LIMIT = 10000;
+const UNKNOWN_ACTOR = '（未知女优）';
+const PLACEHOLDER_ACTORS = new Set([
+  'n',
+  'a',
+  'n/a',
+  'na',
+  'unknown',
+  '未知',
+  '不明',
+  '（未知女优）',
+  '(未知女优)',
+  '未知女优',
+  '-',
+  '—',
+]);
+
+function normalizeActor(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function validActorName(value) {
+  const s = normalizeActor(value);
+  if (!s) return false;
+  if (PLACEHOLDER_ACTORS.has(s.toLowerCase())) return false;
+  if (s.length === 1 && /^[A-Za-z]$/.test(s)) return false;
+  return true;
+}
+
+function cleanActors(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of value) {
+    const name = normalizeActor(raw);
+    if (!name || seen.has(name) || !validActorName(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+// The original "98T" filter looks at ED2K resource names (including pending
+// secondary resources), not at recoverable URLs such as 98T@ in the file URL.
+function isT98Item(item) {
+  const names = [];
+  const add = (name, type) => {
+    const s = String(name ?? '').trim();
+    const t = String(type ?? '').toLowerCase();
+    if (s && t === 'ed2k') names.push(s);
+  };
+  const topType = String(item.linkType ?? '').toLowerCase();
+  if (topType === 'ed2k' || /^ed2k:/i.test(String(item.link ?? ''))) {
+    add(item.linkName, 'ed2k');
+  }
+  for (const r of Array.isArray(item.resources) ? item.resources : []) {
+    if (!r || typeof r !== 'object') continue;
+    let t = String(r.type ?? '').toLowerCase();
+    if (!t && /^ed2k:/i.test(String(r.link ?? ''))) t = 'ed2k';
+    add(r.name, t);
+  }
+  for (const l of Array.isArray(item.links) ? item.links : []) {
+    if (!l || typeof l !== 'object') continue;
+    let t = String(l.type ?? '').toLowerCase();
+    if (!t && /^ed2k:/i.test(String(l.link ?? ''))) t = 'ed2k';
+    add(l.name || l.linkName, t);
+  }
+  return names.some((name) => /98T/i.test(name));
+}
 const BATCH_FIELDS = new Set([
   'q',
   'actor',
@@ -177,7 +245,7 @@ function buildCatalog(raw) {
   const prior = Math.max(1, votes[Math.floor(votes.length / 4)] || 1);
 
   const prepared = items.map((item, index) => {
-    const actors = Array.isArray(item.actors) ? item.actors : [];
+    const actors = cleanActors(item.actors);
     const genres = Array.isArray(item.genres) ? item.genres : [];
     const votesN = Number(item.votes) || 0;
     const scoreN = typeof item.score === 'number' ? item.score : 0;
@@ -187,7 +255,7 @@ function buildCatalog(raw) {
     const recency = 0.8 * Math.pow(2, -days / 30);
     const buzz = Math.min(0.2, ((Number(item.people) || 0) + (Number(item.likers) || 0)) * 0.02);
     const rank = Math.min(5, bayes + recency + buzz);
-    const actorKeys = actors.map((a) => foldHan(a));
+    const actorKeys = (actors.length ? actors : [UNKNOWN_ACTOR]).map((a) => foldHan(a));
     const genreKeys = genres.map((g) => foldHan(g));
     const makerKey = foldHan(item.maker || '');
     const searchText = foldHan([
@@ -202,18 +270,7 @@ function buildCatalog(raw) {
       .join(' ')
     )
       .toLowerCase();
-    const linkText = [
-      item.link,
-      ...(Array.isArray(item.links)
-        ? item.links.map((l) => (typeof l === 'string' ? l : l && l.link))
-        : []),
-    ]
-      .filter(Boolean)
-      .map(String)
-      .join(' ');
-    const t98 =
-      (item.linkType === 'ed2k' || /^ed2k:/i.test(String(item.link || ''))) &&
-      /98T/i.test(linkText);
+    const t98 = isT98Item(item);
 
     return {
       item,
@@ -301,25 +358,50 @@ function buildCatalog(raw) {
 }
 
 function buildActorMeta(raw, prepared) {
-  let totals = Array.isArray(raw.actorTotals) && raw.actorTotals.length
+  const rawTotals = Array.isArray(raw.actorTotals) && raw.actorTotals.length
     ? raw.actorTotals
     : Array.isArray(raw.actors)
       ? raw.actors
       : null;
-  if (!totals) {
-    const map = new Map();
-    for (const p of prepared) {
-      for (const a of p.actors) map.set(a, (map.get(a) || 0) + 1);
+  const totals = [];
+  const seen = new Set();
+  if (rawTotals) {
+    for (const entry of rawTotals) {
+      if (!Array.isArray(entry) || entry.length < 2) continue;
+      const name = normalizeActor(entry[0]);
+      const count = Number(entry[1]) || 0;
+      if (!validActorName(name) || seen.has(name)) continue;
+      seen.add(name);
+      totals.push([name, count]);
     }
-    totals = [...map.entries()].sort((a, b) => b[1] - a[1]);
   }
+  const itemCounts = new Map();
+  let unknownCount = 0;
+  for (const p of prepared) {
+    if (!p.actors.length) {
+      unknownCount++;
+      continue;
+    }
+    for (const a of p.actors) itemCounts.set(a, (itemCounts.get(a) || 0) + 1);
+  }
+  if (rawTotals) {
+    for (const [name, count] of itemCounts) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      totals.push([name, count]);
+    }
+  } else {
+    for (const [name, count] of itemCounts) totals.push([name, count]);
+    totals.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }
+  if (unknownCount > 0) totals.push([UNKNOWN_ACTOR, unknownCount]);
   const avatarsRaw = raw.avatars && typeof raw.avatars === 'object' ? raw.avatars : {};
   const avatars = {};
   // The upstream API ships its full avatar map as-is, including entries for
   // actors that are not present in actorTotals.  SSR narrows this to the top
   // actors separately.
   for (const [name, url] of Object.entries(avatarsRaw)) {
-    if (url) avatars[name] = url;
+    if (url && (validActorName(name) || name === UNKNOWN_ACTOR)) avatars[name] = url;
   }
   return { actorTotals: totals, avatars };
 }
@@ -779,7 +861,8 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
       statusCounts.ok++;
     }
     if (p.type) typeCountsMap.set(p.type, (typeCountsMap.get(p.type) || 0) + 1);
-    for (const actor of new Set(p.actors)) {
+    const countActors = p.actors.length ? p.actors : [UNKNOWN_ACTOR];
+    for (const actor of new Set(countActors)) {
       if (catalog.actorNames && !catalog.actorNames.has(actor)) continue;
       actorCountsMap.set(actor, (actorCountsMap.get(actor) || 0) + 1);
     }

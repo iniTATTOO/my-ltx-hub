@@ -22,8 +22,10 @@ SRC = DATA / "movies.json"
 OUT_DIR = DATA / "chunks"
 MANIFEST = DATA / "movies-manifest.json"
 CHUNK_SIZE = 600
-UNKNOWN_ACTOR = "（未知女优）"
 LINK_MARKER_RE = re.compile(r"(?i)(ed2k://|magnet:\?)")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from actor_utils import UNKNOWN_ACTOR, clean_actors
 
 
 def public_resource(res):
@@ -37,6 +39,7 @@ def public_item(item):
     """Strip every download URL while preserving claim-related metadata."""
     out = {k: v for k, v in item.items() if k not in ("link", "links", "pending_links")}
     out["link"] = ""
+    out["actors"] = clean_actors(item.get("actors"))
     resources = item.get("resources")
     if isinstance(resources, list):
         available = [r for r in (public_resource(x) for x in resources) if r]
@@ -71,7 +74,7 @@ def build_manifest(data, items):
     actor_counts = {}
     genre_counts = {}
     for it in items:
-        actors = it.get("actors") or []
+        actors = clean_actors(it.get("actors"))
         for name in actors if actors else [UNKNOWN_ACTOR]:
             actor_counts[name] = actor_counts.get(name, 0) + 1
         for code in it.get("genres") or []:
