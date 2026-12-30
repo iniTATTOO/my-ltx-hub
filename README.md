@@ -15,13 +15,14 @@
 | [liqman/ltx-catalogue](https://github.com/liqman/ltx-catalogue) | 每日 LTX 全量目录快照（主数据源） | 拉取 `data/ltx_catalogue.csv`，增量合并、链接按指纹去重 |
 | [ixjx/my-ltx-hub](https://github.com/ixjx/my-ltx-hub)、[DowenAI/jasna-ltx-site](https://github.com/DowenAI/jasna-ltx-site)、[jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site) | 镜像目录（补齐缺失字段/新增链接） | 拉取各自 `data/movies.json`，只补空白字段，新增资源去重 |
 | [xiaoma404/my-ltx-hub](https://github.com/xiaoma404/my-ltx-hub) | 完整目录镜像（含待确认作品的元数据） | 拉取 `data/movies.json`，补齐既有作品空白字段；新增带标题的待确认作品（无链接时 `pending=true`），题材标签映射回官方 `cX=Y` 分类代码，番号按零填充规范化去重 |
+| `sukebei.nyaa.si`（仅标题含 LTX 的发布） | 给待确认作品补 LTX 磁力链接；新增原站收录但本目录缺失的 LTX 作品 | `scripts/sync_nyaa_ltx.py`：多排序 + 番号前缀搜索发现 LTX 种子，按 btih 与规范化番号去重；待确认作品自动补磁力链并转为已确认；新番号先查原站 SSR `/movie/<CODE>` 确认原站收录并用原站元数据建条目；发现结果缓存于 `data/nyaa-ltx-cache.json`。本地可经系统代理运行：`LTX_PROXY=http://127.0.0.1:7897 python scripts/sync_nyaa_ltx.py` |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
 | `javdb.com` / `javdb570.com` | 补全既有作品的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 详情页 `/v/<vid>` 与搜索 `/search?q=<code>`，仅精确番号匹配、仅填空白字段、限速缓存 |
 | `www.subtitlecat.com` | 补全中文字幕下载链接 | 搜索页 + 字幕页，完整番号匹配且仅接受 zh-CN / zh-TW / chs |
 | `cf.javfree.me` | 补全长截图 | 探测 `HLIC/<CODE>-demosaic.jpeg`，经 `/api/img` 代理 |
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |
 
-同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；JavDB 与字幕/截图回填按时间预算限量运行，失败不会阻断主数据同步。
+同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；sukebei LTX 补链、JavDB 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。
 
 ---
 
