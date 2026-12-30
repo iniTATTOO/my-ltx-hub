@@ -9,6 +9,9 @@ const ALLOW = [
   'cdn.up-timely.com',
   'www.javbus.com', 'javbus.com',
   'pbs.twimg.com', 'video.twimg.com', 'abs.twimg.com',
+  'awsimgsrc.dmm.com', 'awsimgsrc.dmm.co.jp',
+  'dl.getchu.com', 'pic.duga.jp', 'storage81000.contents.fc2.com',
+  'img.javstore.net', 'img2.javstore.net',
 ];
 
 const UA =
@@ -38,7 +41,7 @@ export async function onRequestGet({ request }) {
   } catch {
     return new Response('bad url', { status: 400 });
   }
-  if (!ALLOW.includes(host)) return new Response('host not allowed', { status: 403 });
+  if (!ALLOW.includes(host) && !/(^|\.)pixhost\.to$/i.test(host)) return new Response('host not allowed', { status: 403 });
 
   const w = url.searchParams.get('w');
   const h = url.searchParams.get('h');
