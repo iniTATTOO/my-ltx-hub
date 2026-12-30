@@ -812,6 +812,12 @@ async function handleLists(method, url, request, env, body) {
         if (!rec || rec.editKey !== editKeys[id]) continue;
         pushMine(rec);
       }
+      if (authUid && authNow && authNow.user && Array.isArray(authNow.user.ownedLists)) {
+        for (const id of authNow.user.ownedLists.slice(-200)) {
+          const rec = await readKvList(env, id);
+          if (rec && rec.authorUid === authUid) pushMine(rec);
+        }
+      }
       if (authUid && KV && typeof KV.list === 'function') {
         try {
           let cursor = null;
@@ -931,12 +937,17 @@ async function handleLists(method, url, request, env, body) {
       version: 1, createdAt: now, updatedAt: now, editKey: randChars(LIST_EDIT_CHARS, 26), client,
     };
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
-    if (authUid && visibility === 'public' && !(authNow.user.awarded && authNow.user.awarded.publicList)) {
+    if (authUid && authNow && authNow.user) {
       try {
-        authNow.user.awarded = authNow.user.awarded || {};
-        authNow.user.awarded.publicList = true;
-        authNow.user.contribution = authNow.user.contribution || {};
-        authNow.user.contribution.score = (Number(authNow.user.contribution.score) || 0) + 2;
+        if (!Array.isArray(authNow.user.ownedLists)) authNow.user.ownedLists = [];
+        authNow.user.ownedLists = authNow.user.ownedLists.filter((x) => x !== id).slice(-199);
+        authNow.user.ownedLists.push(id);
+        if (visibility === 'public' && !(authNow.user.awarded && authNow.user.awarded.publicList)) {
+          authNow.user.awarded = authNow.user.awarded || {};
+          authNow.user.awarded.publicList = true;
+          authNow.user.contribution = authNow.user.contribution || {};
+          authNow.user.contribution.score = (Number(authNow.user.contribution.score) || 0) + 2;
+        }
         await writeUser(env, authNow.user);
       } catch (_) {}
     }
@@ -1021,6 +1032,12 @@ async function handleLists(method, url, request, env, body) {
     try {
       await KV.delete(LIST_LIKE_PREFIX + id);
     } catch (_) {}
+    if (authUid && authNow && authNow.user && Array.isArray(authNow.user.ownedLists)) {
+      try {
+        authNow.user.ownedLists = authNow.user.ownedLists.filter((x) => x !== id);
+        await writeUser(env, authNow.user);
+      } catch (_) {}
+    }
     return { status: 200, data: { ok: true } };
   }
 
