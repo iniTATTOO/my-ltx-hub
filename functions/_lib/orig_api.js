@@ -783,34 +783,341 @@ async function handleComments(method, url, request, env, body) {
   return null;
 }
 
-async function handleSubmissions(method, url, request, env, body) {
-  const KV = env && env.LTX_KV;
-  if (url.pathname === '/api/submissions' && method === 'POST') {
-    const b = body || {};
-    const links = Array.isArray(b.links) ? b.links : (Array.isArray(b) ? b : []);
-    const client = str(b.client, 128) || 'anon';
-    if (!links.length) return { status: 400, data: { reason: 'links' } };
-    const ids = [];
-    for (const raw of links.slice(0, 20)) {
-      const link = str(typeof raw === 'string' ? raw : raw && raw.link, 1000);
-      const code = str(typeof raw === 'object' && raw ? raw.code : '', 64).toUpperCase();
-      if (!link) continue;
-      const id = Date.now() + ids.length;
-      const item = {
-        id,
-        code,
-        link,
-        client,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-      };
-      if (KV) await KV.put('submission:' + id, JSON.stringify(item));
-      ids.push(id);
+const SUBMISSIONS_MAX_LINES = 200;
+const SUBMISSIONS_MAX_LINK = 2000;
+const SUBMISSION_CATALOG_INDEX = new WeakMap();
+
+// Mirrors the original submit dialog's code normalisation (uf in the frontend
+// bundle): Unicode dashes, full-width spaces, compact `SSIS001` / `SSIS 001`
+// forms, uppercase, digits required and at most 32 characters.
+function normalizeSubmissionCode(value) {
+  let s = String(value == null ? '' : value)
+    .trim()
+    .replace(/[\u2010-\u2015\u2212\uFF0D]/g, '-')
+    .replace(/\u3000/g, ' ')
+    .toUpperCase();
+  if (!s) return '';
+  let m = /^([A-Z0-9]{2,8})[\s_]+(\d{2,6})$/.exec(s);
+  if (m) s = m[1] + '-' + m[2];
+  m = /^([A-Z]{2,6})(\d{3,5})$/.exec(s);
+  if (m) s = m[1] + '-' + m[2];
+  if (s.length > 32 || !/^[0-9A-Z]+(?:-[0-9A-Z]+)*$/.test(s) || !/\d/.test(s)) return '';
+  return s;
+}
+
+// Canonical key used only for comparisons, so `DLDSS-052`/`DLDSS-52`,
+// `ABP-001`/`ABP-1` and the two FC2 prefixes dedupe to one work.
+function submissionCodeKey(code) {
+  let c = String(code || '').trim().toUpperCase();
+  if (!c) return '';
+  if (/^FC2-PPV-/.test(c)) c = 'FC2-' + c.slice(8);
+  return c
+    .split('-')
+    .map((part) => (/^\d+$/.test(part) ? part.replace(/^0+(?=\d)/, '') : part))
+    .join('-');
+}
+
+function submissionCodeCandidates(text) {
+  let raw = str(text, 1500);
+  if (!raw) return [];
+  try {
+    raw = decodeURIComponent(raw);
+  } catch (_) {}
+  // The filenames in the catalogue often start with `www.98T.la@` or
+  // `www.98T.la` directly before the code; remove it before tokenisation.
+  raw = raw.replace(/(?:www\.)?98t\.la@?/ig, ' ');
+  const out = [];
+  const seen = new Set();
+  const add = (c) => {
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      out.push(c);
     }
-    if (!ids.length) return { status: 400, data: { reason: 'links' } };
-    return { status: 200, data: { ok: true, ids, count: ids.length } };
+  };
+  let m = /(?:^|[^A-Za-z0-9])FC2[-_ ]?(?:PPV[-_ ]?)?(\d{5,8})(?![0-9])/i.exec(raw);
+  if (m) add(normalizeSubmissionCode('FC2-PPV-' + m[1]));
+  const strong = [];
+  const tokenRe = /(?:^|[^A-Za-z0-9])([A-Za-z0-9]{2,9})[-_ ](\d{2,6})(?![0-9A-Za-z])/g;
+  while ((m = tokenRe.exec(raw))) {
+    const c = normalizeSubmissionCode(m[1] + '-' + m[2]);
+    if (c && strong.indexOf(c) === -1) strong.push(c);
   }
-  return null;
+  for (const c of strong) add(c);
+  const compactRe = /(?:^|[^A-Za-z0-9])\d{0,3}([A-Za-z]{2,6})0{0,2}(\d{3,5})/g;
+  while ((m = compactRe.exec(raw))) add(normalizeSubmissionCode(m[1] + '-' + m[2]));
+  return out;
+}
+
+function pickSubmissionCode(text, knownKeys) {
+  const candidates = submissionCodeCandidates(text);
+  if (!candidates.length) return '';
+  if (knownKeys) {
+    for (const c of candidates) {
+      if (knownKeys.has(submissionCodeKey(c))) return c;
+    }
+  }
+  // A year-month pair at the start of a filename is a date, not a work code.
+  for (const c of candidates) {
+    if (!/^(?:19|20)\d{2}-(?:[1-9]|1[0-2])$/.test(c)) return c;
+  }
+  return candidates[0];
+}
+
+function submissionBtihHex(value) {
+  const m = /^urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})$/.exec(String(value || '').trim());
+  if (!m) return '';
+  const raw = m[1];
+  if (raw.length === 40) return /^[0-9a-fA-F]{40}$/.test(raw) ? raw.toLowerCase() : '';
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of raw.toUpperCase()) {
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) return '';
+    bits += idx.toString(2).padStart(5, '0');
+  }
+  let hex = '';
+  for (let i = 0; i < 160; i += 8) hex += parseInt(bits.slice(i, i + 8), 2).toString(16).padStart(2, '0');
+  return hex;
+}
+
+function submissionFingerprint(link) {
+  const s = String(link || '').trim();
+  if (!s) return '';
+  if (/^ed2k:\/\//i.test(s)) {
+    const p = s.split('|');
+    if (p.length >= 6 && String(p[1] || '').toLowerCase() === 'file' && /^[0-9a-fA-F]{32}$/.test(String(p[4] || ''))) {
+      return 'ed2k:' + String(p[4]).toLowerCase();
+    }
+    return '';
+  }
+  if (/^magnet:\?/i.test(s)) {
+    try {
+      const params = new URLSearchParams(s.slice(s.indexOf('?') + 1));
+      const xts = params.getAll('xt').filter((x) => /^urn:btih:/i.test(x));
+      if (xts.length !== 1) return '';
+      const hex = submissionBtihHex(xts[0]);
+      return hex ? 'magnet:' + hex : '';
+    } catch (_) {}
+  }
+  return '';
+}
+
+function parseSubmissionLink(value, explicitCode, knownKeys) {
+  const link = String(value == null ? '' : value).trim();
+  if (!link || link.length > SUBMISSIONS_MAX_LINK) return null;
+  let fingerprint = '';
+  let text = '';
+  let kind = '';
+  if (/^ed2k:\/\//i.test(link)) {
+    const parts = link.split('|');
+    if (
+      parts.length < 6 ||
+      String(parts[1] || '').toLowerCase() !== 'file' ||
+      !parts[2] ||
+      !/^\d+$/.test(String(parts[3] || '')) ||
+      Number(parts[3]) <= 0 ||
+      !/^[0-9a-fA-F]{32}$/.test(String(parts[4] || ''))
+    ) {
+      return null;
+    }
+    fingerprint = 'ed2k:' + String(parts[4]).toLowerCase();
+    text = parts[2];
+    kind = 'ed2k';
+  } else if (/^magnet:\?/i.test(link)) {
+    let params;
+    try {
+      params = new URLSearchParams(link.slice(link.indexOf('?') + 1));
+    } catch (_) {
+      return null;
+    }
+    const xts = params.getAll('xt').filter((x) => /^urn:btih:/i.test(x));
+    if (xts.length !== 1) return null;
+    const hex = submissionBtihHex(xts[0]);
+    if (!hex) return null;
+    fingerprint = 'magnet:' + hex;
+    text = params.get('dn') || '';
+    kind = 'magnet';
+  } else {
+    return null;
+  }
+  const explicitRaw = explicitCode == null ? '' : String(explicitCode).trim();
+  const explicit = explicitRaw ? normalizeSubmissionCode(explicitRaw) : '';
+  if (explicitRaw && !explicit) return null;
+  const code = explicit || pickSubmissionCode(text, knownKeys);
+  if (!code) return null;
+  return { link, code, codeKey: submissionCodeKey(code), fingerprint, kind };
+}
+
+function submissionCatalogIndex(catalog) {
+  let idx = SUBMISSION_CATALOG_INDEX.get(catalog);
+  if (idx) return idx;
+  const codeMap = new Map();
+  const fpMap = new Map();
+  const codeKeys = new Set();
+  for (const prepared of (catalog && catalog.prepared) || []) {
+    const item = (prepared && prepared.item) || {};
+    const rawCode = String((prepared && prepared.code) || item.code || '');
+    const ck = submissionCodeKey(rawCode);
+    if (ck) {
+      codeKeys.add(ck);
+      if (!codeMap.has(ck)) codeMap.set(ck, { code: rawCode, codeKey: ck, item });
+    }
+    const links = [];
+    if (Array.isArray(item.links)) links.push(...item.links);
+    if (item.link) links.push(item.link);
+    for (const entry of links) {
+      const fp = submissionFingerprint(typeof entry === 'string' ? entry : entry && entry.link);
+      if (fp && !fpMap.has(fp)) fpMap.set(fp, ck);
+    }
+  }
+  idx = { codeMap, fpMap, codeKeys };
+  SUBMISSION_CATALOG_INDEX.set(catalog, idx);
+  return idx;
+}
+
+async function submissionHashHex(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', enc(text)));
+  let out = '';
+  for (let i = 0; i < digest.length; i++) out += digest[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+async function handleSubmissions(method, url, request, env, body) {
+  if (!(url.pathname === '/api/submissions' && method === 'POST')) return null;
+  const KV = env && env.LTX_KV;
+  const b = body && typeof body === 'object' ? body : {};
+  const links = Array.isArray(b.links) ? b.links : (Array.isArray(body) ? body : []);
+  if (!links.length) {
+    return { status: 400, data: { error: '请至少提交一条链接', reason: 'links' } };
+  }
+  if (links.length > SUBMISSIONS_MAX_LINES) {
+    return {
+      status: 400,
+      data: { error: '每次最多提交 ' + SUBMISSIONS_MAX_LINES + ' 条链接', reason: 'tooMany', limit: SUBMISSIONS_MAX_LINES },
+    };
+  }
+  if (!KV) return { status: 503, data: { error: '提交服务暂不可用', reason: 'storage' } };
+
+  const auth = await authUser(request, env);
+  const author = auth && auth.user;
+  const authorUid = author ? String(author.uid || '') : '';
+  const authorName = author ? str(author.displayName, 80).trim() : '';
+  const client = str(b.client, 128) || 'anon';
+
+  let catalogIndex = null;
+  try {
+    catalogIndex = submissionCatalogIndex(await loadCatalog(env, request));
+  } catch (_) {}
+  const knownKeys = catalogIndex ? catalogIndex.codeKeys : null;
+
+  const unrecognized = [];
+  const ids = [];
+  const seen = new Map();
+  let queued = 0;
+  let known = 0;
+
+  for (const raw of links) {
+    const rawLink = typeof raw === 'string'
+      ? raw
+      : raw && typeof raw === 'object' && typeof (raw.link || raw.url) === 'string'
+        ? String(raw.link || raw.url)
+        : '';
+    const display = rawLink.trim();
+    const reject = () => {
+      const fallback = typeof raw === 'string' ? raw.trim() : raw == null ? '' : JSON.stringify(raw);
+      unrecognized.push(str(display || fallback, 500));
+    };
+    if (!display) {
+      reject();
+      continue;
+    }
+    const explicit = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? String(raw.code == null ? '' : raw.code)
+      : '';
+    const parsed = parseSubmissionLink(display, explicit, knownKeys);
+    if (!parsed) {
+      reject();
+      continue;
+    }
+
+    const seenKey = seen.get(parsed.fingerprint);
+    if (seenKey) {
+      if (seenKey === parsed.codeKey) known++;
+      else reject();
+      continue;
+    }
+
+    const catalogOwner = catalogIndex ? catalogIndex.fpMap.get(parsed.fingerprint) : '';
+    if (catalogOwner) {
+      if (catalogOwner === parsed.codeKey) {
+        known++;
+        seen.set(parsed.fingerprint, parsed.codeKey);
+      } else {
+        reject();
+      }
+      continue;
+    }
+
+    const fpDigest = await submissionHashHex(parsed.fingerprint);
+    const indexKey = 'submission-fp:' + fpDigest;
+    let pending = null;
+    try {
+      pending = await KV.get(indexKey, 'json');
+    } catch (_) {}
+    if (pending) {
+      const pendingKey = String(pending.codeKey || submissionCodeKey(pending.code || ''));
+      if (pendingKey === parsed.codeKey) {
+        known++;
+        seen.set(parsed.fingerprint, parsed.codeKey);
+      } else {
+        reject();
+      }
+      continue;
+    }
+
+    const catalogItem = catalogIndex ? catalogIndex.codeMap.get(parsed.codeKey) : null;
+    const finalCode = catalogItem ? catalogItem.code : parsed.code;
+    const idDigest = await submissionHashHex(parsed.fingerprint + '\n' + parsed.codeKey);
+    const id = parseInt(idDigest.slice(0, 13), 16);
+    const nowIso = new Date().toISOString();
+    const record = {
+      id,
+      code: finalCode,
+      codeKey: parsed.codeKey,
+      link: parsed.link,
+      kind: parsed.kind,
+      fingerprint: parsed.fingerprint,
+      client,
+      status: 'pending',
+      created_at: nowIso,
+    };
+    if (authorUid) {
+      record.authorUid = authorUid;
+      record.authorName = authorName;
+    }
+    await kvPut(KV, 'submission:' + id, JSON.stringify(record));
+    try {
+      await kvPut(KV, indexKey, JSON.stringify({
+        id,
+        code: finalCode,
+        codeKey: parsed.codeKey,
+        fingerprint: parsed.fingerprint,
+        status: 'pending',
+        created_at: nowIso,
+      }));
+    } catch (e) {
+      try { await KV.delete('submission:' + id); } catch (_) {}
+      throw e;
+    }
+    queued++;
+    ids.push(id);
+    seen.set(parsed.fingerprint, parsed.codeKey);
+  }
+
+  return {
+    status: 200,
+    data: { approved: 0, queued, known, unrecognized, ids },
+  };
 }
 
 async function handleSuggestions(method, url, request, env, body) {
