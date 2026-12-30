@@ -127,7 +127,16 @@ export async function onRequest(context) {
 
   // ---- SEO: robots.txt + sitemap.xml (same URLs as the original) ----
   if (path === '/robots.txt') {
-    const body = `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`;
+    let body = '';
+    try {
+      const r =
+        env && env.ASSETS && typeof env.ASSETS.fetch === 'function'
+          ? await env.ASSETS.fetch(new Request(origin + '/robots.txt'))
+          : await fetch(origin + '/robots.txt');
+      if (r && r.ok) body = await r.text();
+    } catch (_) {}
+    if (!body) body = `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${origin}/sitemap.xml\n`;
+    body = body.replace(/Sitemap:\s*https?:\/\/[^\s]+/g, `Sitemap: ${origin}/sitemap.xml`);
     return new Response(method === 'HEAD' ? null : body, {
       status: 200,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
