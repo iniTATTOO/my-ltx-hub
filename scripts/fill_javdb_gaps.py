@@ -326,9 +326,9 @@ def main():
         g = score_gap(it)
         if g > 0:
             targets.append((g, int(it.get("added_at") or 0), it, 1 if get_cover_vid(it) else 0))
-    # Highest missing-field weight first (new/fallback items get enriched early);
-    # known cover video ids break ties because they avoid an extra search request.
-    targets.sort(key=lambda x: (-x[0], -x[1], -x[3], str(x[2].get("code") or "")))
+    # Items with a known JavDB video id first: detail pages still work when the
+    # guest search endpoint is rate-limited; then highest missing-field weight.
+    targets.sort(key=lambda x: (-x[3], -x[0], -x[1], str(x[2].get("code") or "")))
     fetched = 0
     cached_hits = 0
     blocked = 0
