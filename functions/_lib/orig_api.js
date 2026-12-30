@@ -1823,8 +1823,8 @@ async function handleAuth(method, url, request, env, body, ctx) {
     const rec = {
       uid, email, displayName: '', salt, pwHash: hash, pwIter: 100000, createdAt: now,
       hasSyncCode: false, syncCodeHash: '', recoveryRotatedAt: 0,
-      contribution: { score: 0, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, lastCheckin: '' },
-      cursor: 0, entries: {}, sessions: [], awarded: {},
+      contribution: { score: 3, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, lastCheckin: '' },
+      cursor: 0, entries: {}, sessions: [], awarded: { email: true },
     };
     await writeUser(env, rec);
     try {
@@ -2036,6 +2036,12 @@ async function handleAuth(method, url, request, env, body, ctx) {
       const existingUid = await KV.get('email:' + (await sha256b64(email)));
       if (existingUid && existingUid !== user.uid) return { status: 409, data: { error: '该邮箱已注册', reason: 'emailTaken' } };
     } catch (_) {}
+    if (!user.awarded || typeof user.awarded !== 'object') user.awarded = {};
+    if (!user.awarded.email) {
+      user.awarded.email = true;
+      user.contribution = user.contribution || {};
+      user.contribution.score = (Number(user.contribution.score) || 0) + 3;
+    }
     user.email = email;
     await writeUser(env, user);
     if (KV) {
