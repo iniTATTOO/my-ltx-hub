@@ -322,6 +322,8 @@ def apply_row(item: dict, row: dict, *, is_new: bool, stats: Counter, code: str 
     # replace an existing image URL (or the hourly job would churn covers).
     for key in ("cover", "shot", "url"):
         value = safe_url(row.get(key))
+        if key in ("cover", "shot") and re.search(r"(noimage_|logo_|placeholder|now_printing|nowprinting)", value, re.I):
+            continue
         if value and not item.get(key):
             item[key] = value
             if key == "cover":

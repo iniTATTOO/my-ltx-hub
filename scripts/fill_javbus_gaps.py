@@ -221,8 +221,9 @@ def apply_fields(item, d, genre_map, stats):
         item["actors"] = d["actors"]
         stats["actors"] = stats.get("actors", 0) + 1
         changed = True
-    if d.get("cover") and not item.get("cover"):
-        cover = proxify(d["cover"], 360, 500) or d["cover"]
+    cover_url = str(d.get("cover") or "")
+    if cover_url and not item.get("cover") and not re.search(r"(noimage_|logo_|placeholder|now_printing|nowprinting)", cover_url, re.I):
+        cover = proxify(cover_url, 360, 500) or cover_url
         item["cover"] = cover
         stats["cover"] = stats.get("cover", 0) + 1
         changed = True
