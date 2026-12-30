@@ -465,12 +465,18 @@ function commentPublic(v, client) {
   return out;
 }
 
+function commentCode(raw) {
+  const c = String(raw == null ? '' : raw).trim().toUpperCase();
+  if (!c || c.length > 32 || !/^[A-Z0-9_-]+$/.test(c)) return '';
+  return c;
+}
+
 async function handleComments(method, url, request, env, body) {
   const KV = env && env.LTX_KV;
   if (url.pathname === '/api/comments' && method === 'GET') {
-    const code = str(url.searchParams.get('code') || url.searchParams.get('movie') || '', 64).toUpperCase();
+    const code = commentCode(url.searchParams.get('code') || url.searchParams.get('movie') || '');
     const client = str(url.searchParams.get('client'), 128);
-    if (!code) return { status: 400, data: { reason: 'missingCode' } };
+    if (!code) return { status: 400, data: { error: '番号格式无效', reason: 'code' } };
     if (!KV) return { status: 200, data: { items: [] } };
     const items = await listItems(KV, 'comment:' + code + ':');
     items.sort((a, b) => Number(b.id) - Number(a.id));
@@ -479,11 +485,22 @@ async function handleComments(method, url, request, env, body) {
   }
   if (url.pathname === '/api/comments' && method === 'POST') {
     const b = body || {};
-    const code = str(b.code, 64).toUpperCase();
-    const text = str(b.body, 1000);
+    const code = commentCode(b.code);
+    const text = (typeof b.body === 'string' ? b.body : '').trim();
     const client = str(b.client, 128) || 'anon';
-    if (!code || !text) return { status: 400, data: { reason: 'empty' } };
-    if (!KV) return { status: 200, data: { id: Date.now(), code, body: text, likes: 0, liked: false, mine: true, created_at: new Date().toISOString() } };
+    if (!code) return { status: 400, data: { error: '番号格式无效', reason: 'code' } };
+    if (str(b.hp, 200)) return { status: 400, data: { error: '评论内容无效', reason: 'junk' } };
+    if (!text || text.length < 2 || !/[0-9A-Za-z\u3040-\u30ff\u3400-\u9fff]/.test(text)) {
+      return { status: 400, data: { error: '内容过短', reason: 'junk' } };
+    }
+    if (text.length > 500) return { status: 400, data: { error: '最多 500 字', reason: 'tooLong' } };
+    if (/(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|net|org|cn|io|me|tv|xyz|top|cc|info|co|jp|la|to|club|vip|site|online|link|app)(?:\/|\b))/i.test(text)) {
+      return { status: 400, data: { error: '禁止带链接；分享请点「提交资源」', reason: 'links' } };
+    }
+    if (!KV) {
+      const id = Date.now();
+      return { status: 200, data: commentPublic({ id, uid: commentUid(client), code, authorLevel: 1, body: text, client, liked: [], likes: 0, created_at: id }, client) };
+    }
     const last = await KV.get('cooldown:' + client);
     if (last) {
       const left = 60000 - (Date.now() - Number(last));
@@ -508,14 +525,17 @@ async function handleComments(method, url, request, env, body) {
   }
   if (url.pathname === '/api/comments/like' && method === 'POST') {
     const b = body || {};
-    const id = str(b.id, 40);
+    const id = String(b.id == null ? '' : b.id).trim();
     const client = str(b.client, 128) || 'anon';
-    if (!id) return { status: 400, data: { reason: 'missingId' } };
-    if (!KV) return { status: 200, data: { id, likes: 0, liked: !!b.like } };
+    if (!/^[0-9]{1,20}$/.test(id)) return { status: 400, data: { error: '评论 ID 无效', reason: 'id' } };
+    if (!KV) return { status: 200, data: { id: Number(id), likes: 0, liked: !!b.like } };
     const fullKey = await KV.get('idx:comment:' + id);
-    if (!fullKey) return { status: 404, data: { reason: 'gone' } };
+    if (!fullKey) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     const item = await KV.get(fullKey, 'json');
-    if (!item) return { status: 404, data: { reason: 'gone' } };
+    if (!item) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
+    if (b.like && item.client && item.client === client) {
+      return { status: 403, data: { error: '不能给自己点赞', reason: 'own' } };
+    }
     const liked = Array.isArray(item.liked) ? item.liked.slice() : [];
     const i = liked.indexOf(client);
     if (b.like && i === -1) liked.push(client);
@@ -527,16 +547,20 @@ async function handleComments(method, url, request, env, body) {
   }
   if (url.pathname === '/api/comments/delete' && method === 'POST') {
     const b = body || {};
-    const id = str(b.id, 40);
-    const client = str(b.client, 128);
-    if (!id || !client) return { status: 400, data: { reason: 'missingId' } };
-    if (!KV) return { status: 404, data: { reason: 'gone' } };
+    const adminToken = env && env.ADMIN_TOKEN;
+    const ah = request.headers.get('Authorization') || '';
+    const provided = /^Bearer\s+/i.test(ah) ? ah.replace(/^Bearer\s+/i, '').trim() : '';
+    if (!adminToken || !provided || provided !== adminToken) {
+      return { status: 401, data: { error: '凭证无效（需 Authorization: Bearer <ADMIN_TOKEN>）' } };
+    }
+    const id = String(b.id == null ? '' : b.id).trim();
+    if (!/^[0-9]{1,20}$/.test(id)) return { status: 400, data: { error: '评论 ID 无效', reason: 'id' } };
+    if (!KV) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     const idxKey = 'idx:comment:' + id;
     const fullKey = await KV.get(idxKey);
-    if (!fullKey) return { status: 404, data: { reason: 'gone' } };
+    if (!fullKey) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     const item = await KV.get(fullKey, 'json');
-    if (!item) return { status: 404, data: { reason: 'gone' } };
-    if (item.client !== client) return { status: 403, data: { reason: 'own' } };
+    if (!item) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     await KV.delete(fullKey);
     await KV.delete(idxKey);
     return { status: 200, data: { deleted: true, id: item.id } };
