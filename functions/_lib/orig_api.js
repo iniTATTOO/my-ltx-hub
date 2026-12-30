@@ -1489,7 +1489,29 @@ function applySnapshot(user, snapshot) {
   }
 }
 
-const CLAIM_DAILY_LIMIT = 60;
+// Mirrors the original client's level/quota table:
+//   guest = 60/day; Lv.1..Lv.5 = 120/240/480/960/1920; Lv.6 = unlimited.
+const QUOTA_TIER_LIMITS = [60, 120, 240, 480, 960, 1920, null];
+const ACCOUNT_LEVEL_MIN_SCORES = [0, 50, 200, 500, 1200, 3000];
+
+function quotaTierForScore(score) {
+  const s = Number(score) || 0;
+  let level = 1;
+  for (let i = 0; i < ACCOUNT_LEVEL_MIN_SCORES.length; i++) {
+    if (s >= ACCOUNT_LEVEL_MIN_SCORES[i]) level = i + 1;
+  }
+  return level;
+}
+
+function accountQuotaTier(user) {
+  const score = user && user.contribution ? Number(user.contribution.score) || 0 : 0;
+  return quotaTierForScore(score);
+}
+
+function quotaLimitForTier(tier) {
+  const t = Number.isFinite(tier) ? Math.max(0, Math.min(QUOTA_TIER_LIMITS.length - 1, Math.floor(tier))) : 0;
+  return QUOTA_TIER_LIMITS[t];
+}
 
 function clientIpOf(request) {
   const h = request && request.headers;
@@ -1515,11 +1537,13 @@ function quotaDayInfo(nowMs) {
   return { day, resetAt };
 }
 
-async function readQuotaState(request, env) {
+async function readQuotaState(request, env, user = null) {
   const now = Date.now();
   const { day, resetAt } = quotaDayInfo(now);
   const ip = clientIpOf(request);
-  const key = 'claimq:' + day + ':' + ip;
+  const uid = user && typeof user.uid === 'string' && user.uid ? user.uid : '';
+  const tier = uid ? accountQuotaTier(user) : 0;
+  const key = 'claimq:' + day + ':' + (uid ? 'u:' + uid : ip);
   let codes = [];
   const KV = env && env.LTX_KV;
   if (KV) {
@@ -1529,27 +1553,29 @@ async function readQuotaState(request, env) {
       else if (raw && Array.isArray(raw.codes)) codes = raw.codes.filter((x) => typeof x === 'string');
     } catch (_) {}
   }
-  return { key, day, resetAt, ip, codes };
+  return { key, day, resetAt, ip, uid, tier, limit: quotaLimitForTier(tier), codes };
 }
 
 function quotaPublic(state, used) {
   const n = Number(used) || 0;
+  const tier = Number.isFinite(Number(state.tier)) ? Number(state.tier) : 0;
+  const limit = state.limit === null ? null : (Number.isFinite(Number(state.limit)) ? Number(state.limit) : 60);
   return {
-    tier: 0,
+    tier,
     used: n,
-    limit: CLAIM_DAILY_LIMIT,
-    remaining: Math.max(0, CLAIM_DAILY_LIMIT - n),
+    limit,
+    remaining: limit === null ? null : Math.max(0, limit - n),
     day: state.day,
     resetAt: state.resetAt,
   };
 }
 
-async function currentQuota(request, env) {
-  const st = await readQuotaState(request, env);
+async function currentQuota(request, env, user = null) {
+  const st = await readQuotaState(request, env, user);
   return quotaPublic(st, st.codes.length);
 }
 
-async function makeReleaseToken(request, day, codes) {
+async function makeReleaseToken(request, day, codes, user = null) {
   try {
     const payload = {
       a: clientIpOf(request),
@@ -1557,6 +1583,7 @@ async function makeReleaseToken(request, day, codes) {
       c: Array.isArray(codes) ? codes.slice() : [],
       e: Math.floor(Date.now() / 1000) + 300,
     };
+    if (user && typeof user.uid === 'string' && user.uid) payload.u = user.uid;
     const p = b64u(enc(JSON.stringify(payload)));
     const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(), enc(p)));
     return p + '.' + b64u(sig);
@@ -1668,7 +1695,7 @@ async function handleAuth(method, url, request, env, body, ctx) {
         recoveryRotatedAt: Number(user.recoveryRotatedAt) || 0,
         sessions,
         contribution: contributionOf(user, today),
-        resourceQuota: await currentQuota(request, env),
+        resourceQuota: await currentQuota(request, env, user),
       },
     };
   }
@@ -2028,8 +2055,10 @@ async function dispatch(method, url, request, env, body, ctx) {
     if (!claims) {
       return { status: 403, data: { error: '额度退还凭证无效或已过期', reason: 'invalidToken' } };
     }
-    const qstate = await readQuotaState(request, env);
-    if (claims.d !== qstate.day || String(claims.a || '') !== qstate.ip) {
+    const releaseAuth = await authUser(request, env);
+    const releaseUser = releaseAuth ? releaseAuth.user : null;
+    const qstate = await readQuotaState(request, env, releaseUser);
+    if (claims.d !== qstate.day || String(claims.a || '') !== qstate.ip || String(claims.u || '') !== qstate.uid) {
       return { status: 403, data: { error: '额度退还凭证无效或已过期', reason: 'invalidToken' } };
     }
     const allowed = new Set((claims.c || []).map((c) => String(c).toUpperCase()));
@@ -2055,7 +2084,9 @@ async function dispatch(method, url, request, env, body, ctx) {
     } catch (_) {}
     const KV = env && env.LTX_KV;
     const items = Array.isArray(body && body.items) ? body.items : [];
-    const qstate = await readQuotaState(request, env);
+    const claimAuth = await authUser(request, env);
+    const claimUser = claimAuth ? claimAuth.user : null;
+    const qstate = await readQuotaState(request, env, claimUser);
     const claimed = qstate.codes.slice();
     const claimedSet = new Set(claimed);
     const results = [];
@@ -2086,7 +2117,7 @@ async function dispatch(method, url, request, env, body, ctx) {
       if (!link) continue;
       if (!claimedSet.has(code)) {
         requestedNew += 1;
-        if (claimed.length >= CLAIM_DAILY_LIMIT) {
+        if (qstate.limit !== null && claimed.length >= qstate.limit) {
           exceeded = true;
           continue;
         }
@@ -2115,7 +2146,7 @@ async function dispatch(method, url, request, env, body, ctx) {
         },
       };
     }
-    const releaseToken = newlyClaimed.length ? await makeReleaseToken(request, qstate.day, newlyClaimed) : '';
+    const releaseToken = newlyClaimed.length ? await makeReleaseToken(request, qstate.day, newlyClaimed, claimUser) : '';
     return { status: 200, data: { results, newlyClaimed, releaseToken, quota } };
   }
 
