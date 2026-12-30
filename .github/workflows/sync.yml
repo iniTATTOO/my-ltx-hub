@@ -51,10 +51,17 @@ jobs:
         continue-on-error: true
         run: python scripts/fill_javdb_gaps.py --limit 100 --budget 240 --gap 1.0 --no-exact-search
 
-      - name: 从 JavDB 搜索补全无视频 ID 作品（游客限流时自动停止）
+      - name: 从 JavDB 搜索补全无视频 ID 作品（配置 JAVDB_COOKIE 时启用）
         continue-on-error: true
         timeout-minutes: 4
-        run: python scripts/fill_javdb_gaps.py --no-vid-only --limit 20 --budget 150 --gap 1.0
+        env:
+          JAVDB_COOKIE: ${{ secrets.JAVDB_COOKIE }}
+        run: |
+          if [ -z "${JAVDB_COOKIE:-}" ]; then
+            echo "JAVDB_COOKIE secret not configured; skipping no-vid search."
+            exit 0
+          fi
+          python scripts/fill_javdb_gaps.py --no-vid-only --limit 20 --budget 150 --gap 1.0
 
       - name: 从 JavBus 补齐缺失元数据（仅既有作品，仅填空白字段）
         continue-on-error: true
