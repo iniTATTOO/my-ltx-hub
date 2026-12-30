@@ -280,10 +280,12 @@ def main():
         has_bus_url = "javbus.com" in str(it.get("url") or "")
         if not javbus_url(it, args.try_code_url):
             continue
-        if args.try_code_url and not has_bus_url and it.get("genres") and it.get("cover"):
-            # Code-direct probing is only for items that still lack a genre or
-            # cover; do not crawl thousands of otherwise-complete items merely
-            # because they miss an optional director field.
+        if args.try_code_url and not has_bus_url and all(
+            it.get(k) for k in ("title", "date", "maker", "actors", "genres", "cover")
+        ):
+            # Skip only records whose core fields are complete.  Items missing
+            # maker/actors/date also benefit from the code-direct lookup even
+            # when a genre and cover already exist.
             continue
         g = score_gap(it)
         if g > 0:
