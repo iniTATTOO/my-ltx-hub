@@ -270,6 +270,17 @@ function stripSsrItem(item) {
   return out;
 }
 
+/**
+ * `/api/items*` responses of the original site never expose the real link:
+ * every item carries `link: ""` and the client fetches it lazily through
+ * `/api/resources/claim`.  Keep the link only in the internal catalogue used
+ * by the claim handler.
+ */
+function stripItemLink(item) {
+  if (!item || !item.link) return item;
+  return { ...item, link: '' };
+}
+
 function topCounts(map, limit) {
   return [...map.entries()]
     .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
@@ -454,7 +465,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const includeMeta = metadataIncluded || ssrMeta;
 
   const base = {
-    items: page.map((p) => (ssrMeta ? stripSsrItem(p.item) : p.item)),
+    items: page.map((p) => (ssrMeta ? stripSsrItem(p.item) : stripItemLink(p.item))),
     total,
     offset: q.offset,
     limit: q.limit,
@@ -613,7 +624,7 @@ export function batchItems(catalog, body) {
     if (!code || seen.has(code)) continue;
     seen.add(code);
     const p = catalog.byCode.get(code);
-    if (p) items.push(p.item);
+    if (p) items.push(stripItemLink(p.item));
   }
   return {
     items,
