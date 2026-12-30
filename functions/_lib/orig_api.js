@@ -1502,6 +1502,41 @@ async function currentQuota(request, env) {
   return quotaPublic(st, st.codes.length);
 }
 
+async function makeReleaseToken(request, day, codes) {
+  try {
+    const payload = {
+      a: clientIpOf(request),
+      d: day,
+      c: Array.isArray(codes) ? codes.slice() : [],
+      e: Math.floor(Date.now() / 1000) + 300,
+    };
+    const p = b64u(enc(JSON.stringify(payload)));
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(), enc(p)));
+    return p + '.' + b64u(sig);
+  } catch (_) {
+    return '';
+  }
+}
+
+async function verifyReleaseToken(token) {
+  try {
+    if (typeof token !== 'string' || !token) return null;
+    const i = token.indexOf('.');
+    if (i < 1) return null;
+    const p = token.slice(0, i);
+    const sig = ub64u(token.slice(i + 1));
+    const ok = await crypto.subtle.verify('HMAC', await hmacKey(), sig, enc(p));
+    if (!ok) return null;
+    const obj = JSON.parse(new TextDecoder().decode(ub64u(p)));
+    if (!obj || typeof obj !== 'object' || typeof obj.e !== 'number') return null;
+    if (obj.e < Math.floor(Date.now() / 1000)) return null;
+    if (!Array.isArray(obj.c) || !obj.d) return null;
+    return obj;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function handleAuth(method, url, request, env, body, ctx) {
   const path = url.pathname;
   if (!(path.indexOf('/api/auth/') === 0 || path.indexOf('/api/me/') === 0)) return null;
@@ -1932,7 +1967,38 @@ async function dispatch(method, url, request, env, body, ctx) {
   }
 
   if (path === '/api/resources/release' && method === 'POST') {
-    return { status: 200, data: { ok: true } };
+    const KV = env && env.LTX_KV;
+    const b = body && typeof body === 'object' ? body : {};
+    const token = typeof b.token === 'string' ? b.token : '';
+    const codes = (Array.isArray(b.codes) ? b.codes : [])
+      .map((c) => str(c, 64).toUpperCase())
+      .filter(Boolean)
+      .slice(0, 200);
+    if (!token || !codes.length) {
+      return { status: 400, data: { error: '参数无效', reason: 'invalidRelease' } };
+    }
+    const claims = await verifyReleaseToken(token);
+    if (!claims) {
+      return { status: 403, data: { error: '额度退还凭证无效或已过期', reason: 'invalidToken' } };
+    }
+    const qstate = await readQuotaState(request, env);
+    if (claims.d !== qstate.day || String(claims.a || '') !== qstate.ip) {
+      return { status: 403, data: { error: '额度退还凭证无效或已过期', reason: 'invalidToken' } };
+    }
+    const allowed = new Set((claims.c || []).map((c) => String(c).toUpperCase()));
+    const drop = new Set(codes.filter((c) => allowed.has(c)));
+    const before = qstate.codes.length;
+    const kept = qstate.codes.filter((c) => !drop.has(c));
+    const released = before - kept.length;
+    if (KV && released > 0) {
+      try {
+        await KV.put(qstate.key, JSON.stringify(kept), { expirationTtl: 172800 });
+      } catch (_) {}
+    }
+    return {
+      status: 200,
+      data: { ok: true, released, codes: codes.filter((c) => drop.has(c)), quota: quotaPublic(qstate, kept.length) },
+    };
   }
 
   if (path === '/api/resources/claim' && method === 'POST') {
@@ -2002,11 +2068,18 @@ async function dispatch(method, url, request, env, body, ctx) {
         },
       };
     }
-    let releaseToken = '';
-    try {
-      releaseToken = 'rt_' + b64u(enc(JSON.stringify({ d: qstate.day, c: newlyClaimed, e: Date.now() + 3600 * 1000 })));
-    } catch (_) {}
+    const releaseToken = newlyClaimed.length ? await makeReleaseToken(request, qstate.day, newlyClaimed) : '';
     return { status: 200, data: { results, newlyClaimed, releaseToken, quota } };
+  }
+
+  if (path.indexOf('/api/v2/') === 0) {
+    const adminToken = env && env.ADMIN_TOKEN;
+    const ah = request.headers.get('Authorization') || '';
+    const provided = /^Bearer\s+/i.test(ah) ? ah.replace(/^Bearer\s+/i, '').trim() : '';
+    if (!adminToken || !provided || provided !== adminToken) {
+      return { status: 401, data: { error: '凭证无效（需 Authorization: Bearer <ADMIN_TOKEN>）' } };
+    }
+    return { status: 404, data: { error: '未知接口', reason: 'notFound' } };
   }
 
   if (path === '/api/status' && method === 'GET') {
