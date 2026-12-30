@@ -12,7 +12,7 @@ import { foldHan } from './han-variants.js';
 const CATALOG_PATH = '/data/catalog.json';
 const PAGE_SIZE = 60;
 const TOP_ACTORS = 48;
-const TOP_LIMIT = 2000;
+const TOP_LIMIT = 100;
 const SORT_FIELDS = new Set([
   'score',
   'trending',
@@ -336,11 +336,6 @@ function topCounts(map, limit) {
     .slice(0, limit || 48);
 }
 
-function parseIntSafe(v, dflt) {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.trunc(n) : dflt;
-}
-
 function invalidQueryError() {
   const err = new Error('invalidQuery');
   err.code = 'invalidQuery';
@@ -378,19 +373,63 @@ function windowBucket(p, window, now) {
   return p.added > 0 && p.added >= now - WINDOW_MS[window] ? 1 : 0;
 }
 
+function validDateOnly(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
+function dateOnlyParam(value) {
+  if (value === undefined || value === null) return null;
+  if (!validDateOnly(value)) throw invalidQueryError();
+  return value;
+}
+
 function normalizeParams(input, defaults) {
   const p = input && typeof input === 'object' ? input : {};
-  const genres = Array.isArray(p.genres) ? p.genres.filter((x) => typeof x === 'string' && x) : [];
-  const actors = Array.isArray(p.actors) ? p.actors.filter((x) => typeof x === 'string' && x) : undefined;
-  const type = p.type === 'ed2k' || p.type === 'magnet' ? p.type : null;
-  const status = p.status === 'ok' || p.status === 'pending' ? p.status : 'all';
-  const limit = Math.min(Math.max(1, parseIntSafe(p.limit, defaults.limit || PAGE_SIZE)), TOP_LIMIT);
-  const offset = Math.max(0, parseIntSafe(p.offset, 0));
-  const sortRaw = p.sort && typeof p.sort === 'object' ? p.sort : null;
+  const has = (key) => Object.prototype.hasOwnProperty.call(p, key);
+  if (has('responseMode') && p.responseMode !== 'full') throw invalidQueryError();
+
+  let genres = [];
+  if (has('genres') && p.genres !== undefined) {
+    if (!Array.isArray(p.genres)) throw invalidQueryError();
+    genres = p.genres.filter((x) => typeof x === 'string' && x);
+  }
+  let actors;
+  if (has('actors') && p.actors !== undefined && p.actors !== null) {
+    if (!Array.isArray(p.actors)) throw invalidQueryError();
+    actors = p.actors.filter((x) => typeof x === 'string' && x);
+  }
+  let type = null;
+  if (has('type') && p.type !== undefined && p.type !== null) {
+    if (p.type !== 'ed2k' && p.type !== 'magnet') throw invalidQueryError();
+    type = p.type;
+  }
+  let status = 'all';
+  if (has('status') && p.status !== undefined) {
+    if (p.status !== 'all' && p.status !== 'ok' && p.status !== 'pending') throw invalidQueryError();
+    status = p.status;
+  }
+  let limit;
+  if (p.limit === undefined) limit = defaults.limit || PAGE_SIZE;
+  else {
+    if (!Number.isInteger(p.limit) || p.limit <= 0) throw invalidQueryError();
+    limit = Math.min(p.limit, TOP_LIMIT);
+  }
+  let offset = 0;
+  if (p.offset !== undefined) {
+    if (!Number.isInteger(p.offset) || p.offset < 0) throw invalidQueryError();
+    offset = p.offset;
+  }
   let field = defaults.sortField || 'score';
-  if (sortRaw && Object.prototype.hasOwnProperty.call(sortRaw, 'field')) {
-    if (typeof sortRaw.field !== 'string' || !SORT_FIELDS.has(sortRaw.field)) throw invalidQueryError();
-    field = sortRaw.field;
+  let dir = defaults.sortDir || 'desc';
+  if (has('sort') && p.sort !== undefined && p.sort !== null) {
+    if (typeof p.sort !== 'object' || Array.isArray(p.sort)) throw invalidQueryError();
+    if (typeof p.sort.field !== 'string' || !SORT_FIELDS.has(p.sort.field)) throw invalidQueryError();
+    if (p.sort.dir !== 'asc' && p.sort.dir !== 'desc') throw invalidQueryError();
+    field = p.sort.field;
+    dir = p.sort.dir;
   }
   if (!SORT_FIELDS.has(field)) throw invalidQueryError();
   let scoreWindow = null;
@@ -414,18 +453,45 @@ function normalizeParams(input, defaults) {
   const q = typeof p.q === 'string' ? p.q.trim() : '';
   const actor = typeof p.actor === 'string' && p.actor ? p.actor : null;
   const maker = typeof p.maker === 'string' && p.maker ? p.maker : null;
-  const hideActors = Array.isArray(p.hideActors) ? p.hideActors : [];
-  const dateFrom = typeof p.dateFrom === 'string' && p.dateFrom ? p.dateFrom : null;
-  const dateTo = typeof p.dateTo === 'string' && p.dateTo ? p.dateTo : null;
+  let hideActors = [];
+  if (has('hideActors') && p.hideActors !== undefined) {
+    if (!Array.isArray(p.hideActors)) throw invalidQueryError();
+    hideActors = p.hideActors.filter((x) => typeof x === 'string' && x);
+  }
+  let downloadedCodes;
+  if (has('downloadedCodes') && p.downloadedCodes !== undefined && p.downloadedCodes !== null) {
+    if (!Array.isArray(p.downloadedCodes)) throw invalidQueryError();
+    downloadedCodes = p.downloadedCodes;
+  }
+  let wantCodes;
+  if (has('wantCodes') && p.wantCodes !== undefined && p.wantCodes !== null) {
+    if (!Array.isArray(p.wantCodes)) throw invalidQueryError();
+    wantCodes = p.wantCodes;
+  }
+  let hideCodesRaw = [];
+  if (has('hideCodes') && p.hideCodes !== undefined) {
+    if (!Array.isArray(p.hideCodes)) throw invalidQueryError();
+    hideCodesRaw = p.hideCodes;
+  }
+  const dateFrom = dateOnlyParam(p.dateFrom);
+  const dateTo = dateOnlyParam(p.dateTo);
   // The original client switches to admission-time filtering with
   // dateField:'added' and sends the browser's getTimezoneOffset() in
   // dateTz.  Keep release-date filtering as the default for older clients.
+  if (has('dateField') && p.dateField !== undefined && p.dateField !== null) {
+    if (p.dateField !== 'date' && p.dateField !== 'added') throw invalidQueryError();
+  }
   const dateField = (dateFrom || dateTo) && p.dateField === 'added' ? 'added' : 'date';
   const dateTzRaw = Number(p.dateTz);
   const dateTz =
     dateField === 'added' && Number.isFinite(dateTzRaw)
       ? Math.max(-840, Math.min(840, Math.trunc(dateTzRaw)))
       : 0;
+  let locate = null;
+  if (has('locate') && p.locate !== undefined) {
+    if (typeof p.locate !== 'string' || !p.locate.trim()) throw invalidQueryError();
+    locate = p.locate.trim();
+  }
   return {
     q,
     qFolded: q ? foldHan(q).toLowerCase() : '',
@@ -447,20 +513,21 @@ function normalizeParams(input, defaults) {
     dateTo,
     dateField,
     dateTz,
-    downloadedCodes: Array.isArray(p.downloadedCodes) ? p.downloadedCodes : undefined,
-    wantCodes: Array.isArray(p.wantCodes) ? p.wantCodes : undefined,
-    hideCodes: Array.isArray(p.hideCodes) ? p.hideCodes : [],
+    downloadedCodes,
+    wantCodes,
+    hideCodes: hideCodesRaw,
     hideActors,
     hideActorKeys: hideActors.map((a) => foldHan(a)),
     sort: {
       field,
-      dir: sortRaw && sortRaw.dir === 'asc' ? 'asc' : (sortRaw && sortRaw.dir === 'desc' ? 'desc' : (defaults.sortDir || 'desc')),
+      dir,
     },
     scoreWindow,
     trendWindow,
     recommend: p.recommend && typeof p.recommend === 'object' ? p.recommend : null,
     limit,
     offset,
+    locate,
   };
 }
 
@@ -559,7 +626,16 @@ function sortMatched(list, q, now) {
 }
 
 export function queryCatalog(catalog, rawParams, opts = {}) {
-  const q = normalizeParams(rawParams, opts);
+  const reverseParams = rawParams && typeof rawParams === 'object' ? rawParams : {};
+  const q = normalizeParams(reverseParams, opts);
+  if (Object.prototype.hasOwnProperty.call(reverseParams, 'snapshot') && reverseParams.snapshot !== undefined) {
+    if (typeof reverseParams.snapshot !== 'string' || !reverseParams.snapshot.trim()) throw invalidQueryError();
+    if (reverseParams.snapshot !== catalog.snapshot) {
+      const err = new Error('snapshotExpired');
+      err.code = 'snapshotExpired';
+      throw err;
+    }
+  }
   const now = Date.now();
   const sets = {
     want: q.wantCodes ? new Set(q.wantCodes.map((c) => String(c).toUpperCase())) : null,
@@ -615,7 +691,13 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   }
 
   const total = matched.length;
-  const page = matched.slice(q.offset, q.offset + q.limit);
+  let pageOffset = q.offset;
+  if (q.locate) {
+    const locateCode = q.locate.toUpperCase();
+    const locateIndex = matched.findIndex((p) => p.code.toUpperCase() === locateCode);
+    if (locateIndex >= 0) pageOffset = Math.floor(locateIndex / q.limit) * q.limit;
+  }
+  const page = matched.slice(pageOffset, pageOffset + q.limit);
 
   // Personalised filters: counts reflect matched set.
   const statusCounts = { all: total, ok: 0, pending: 0 };
@@ -651,7 +733,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
       return item;
     }),
     total,
-    offset: q.offset,
+    offset: pageOffset,
     limit: q.limit,
     snapshot: catalog.snapshot,
     metadataIncluded,

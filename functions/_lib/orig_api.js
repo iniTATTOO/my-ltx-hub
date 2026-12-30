@@ -557,11 +557,14 @@ async function handleItems(method, url, request, env, body) {
   const catalog = await loadCatalog(env, request);
   if (url.pathname === '/api/items' && method === 'GET') {
     const params = Object.fromEntries(url.searchParams.entries());
+    if (params.limit !== undefined) params.limit = Number(params.limit);
+    if (params.offset !== undefined) params.offset = Number(params.offset);
     let data;
     try {
-      data = queryCatalog(catalog, { ...params, limit: params.limit || 60 }, { metadataIncluded: true });
+      data = queryCatalog(catalog, params, { metadataIncluded: true });
     } catch (err) {
       if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
+      if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
       throw err;
     }
     return {
@@ -577,10 +580,8 @@ async function handleItems(method, url, request, env, body) {
       data = queryCatalog(catalog, p, { metadataIncluded });
     } catch (err) {
       if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
+      if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
       throw err;
-    }
-    if (p.responseMode === 'downloadedCount') {
-      return { status: 200, data: { snapshot: data.snapshot, downloadedCount: data.total } };
     }
     return { status: 200, data };
   }
