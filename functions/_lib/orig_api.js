@@ -636,6 +636,28 @@ async function adjustCommentAuthorScore(env, uid, delta) {
   return user;
 }
 
+async function adjustUserContribution(env, uid, delta) {
+  if (!uid) return null;
+  const user = await readUser(env, uid);
+  if (!user) return null;
+  const c = (user.contribution = user.contribution && typeof user.contribution === 'object' ? user.contribution : {});
+  const scoreDelta = Number(delta && delta.score) || 0;
+  if (scoreDelta) c.score = Math.max(0, Math.round(((Number(c.score) || 0) + scoreDelta) * 10) / 10);
+  const counts = delta && delta.counts && typeof delta.counts === 'object' ? delta.counts : {};
+  for (const key of ['submissions', 'feedback', 'approvedSubmissions', 'acceptedFeedback']) {
+    const d = Number(counts[key]) || 0;
+    if (d) c[key] = Math.max(0, (Number(c[key]) || 0) + d);
+  }
+  await writeUser(env, user);
+  return user;
+}
+
+function newFeedbackRecordId() {
+  let n = 0;
+  try { n = crypto.getRandomValues(new Uint32Array(1))[0] % 1000; } catch (_) {}
+  return Date.now() * 1000 + n;
+}
+
 async function claimCommentScoreSlot(env, item) {
   const KV = env && env.LTX_KV;
   if (!KV || !item || !item.authorUid || !item.code) return false;
@@ -1117,9 +1139,11 @@ async function handleSubmissions(method, url, request, env, body) {
   const unrecognized = [];
   const ids = [];
   const seen = new Map();
+  const createdRecords = [];
   let queued = 0;
   let known = 0;
 
+  try {
   for (const raw of links) {
     const rawLink = typeof raw === 'string'
       ? raw
@@ -1193,6 +1217,7 @@ async function handleSubmissions(method, url, request, env, body) {
       fingerprint: parsed.fingerprint,
       client,
       status: 'pending',
+      creditApplied: !!authorUid,
       created_at: nowIso,
     };
     if (authorUid) {
@@ -1215,7 +1240,31 @@ async function handleSubmissions(method, url, request, env, body) {
     }
     queued++;
     ids.push(id);
+    createdRecords.push({ id, indexKey });
     seen.set(parsed.fingerprint, parsed.codeKey);
+  }
+  } catch (e) {
+    for (const rec of createdRecords) {
+      try { await KV.delete(rec.indexKey); } catch (_) {}
+      try { await KV.delete('submission:' + rec.id); } catch (_) {}
+    }
+    throw e;
+  }
+
+  if (queued > 0 && authorUid) {
+    try {
+      const credited = await adjustUserContribution(env, authorUid, {
+        score: queued * 3,
+        counts: { submissions: queued },
+      });
+      if (!credited) throw new Error('account not found');
+    } catch (e) {
+      for (const rec of createdRecords.reverse()) {
+        try { await KV.delete(rec.indexKey); } catch (_) {}
+        try { await KV.delete('submission:' + rec.id); } catch (_) {}
+      }
+      throw e;
+    }
   }
 
   return {
@@ -1302,6 +1351,13 @@ async function handleFeedback(method, url, request, env, body) {
 
   if (url.pathname === '/api/feedback' && method === 'POST') {
     const b = body || {};
+    let author = null;
+    try {
+      const auth = await authUser(request, env);
+      author = auth && auth.user;
+    } catch (_) {}
+    const authorUid = author ? String(author.uid || '') : '';
+    const authorName = author ? str(author.displayName, 80).trim() : '';
     const code = str(b.code || b.movie, 64).toUpperCase();
     const reason = str(b.reason || b.kind || b.type, 40);
     const links = (Array.isArray(b.links) ? b.links : []).filter((x) => typeof x === 'string' && x).slice(0, 20);
@@ -1315,23 +1371,93 @@ async function handleFeedback(method, url, request, env, body) {
       }
       const client = str(b.client, 128) || 'anon';
       let rec = null;
+      let existed = false;
       if (KV) {
-        try { rec = await KV.get('linkfb:' + code, 'json'); } catch (_) {}
+        try {
+          const got = await KV.get('linkfb:' + code, 'json');
+          if (got && Array.isArray(got.reports)) { rec = got; existed = true; }
+        } catch (_) {}
       }
+      const previous = existed
+        ? {
+            ...rec,
+            reports: rec.reports.slice(),
+            ...(Array.isArray(rec.scoredUids) ? { scoredUids: rec.scoredUids.slice() } : {}),
+          }
+        : null;
       if (!rec || !Array.isArray(rec.reports)) rec = { reports: [] };
-      const already = new Set(rec.reports.filter((r) => r && r.client === client).map((r) => r.link));
+      const scoredUids = Array.isArray(rec.scoredUids) ? rec.scoredUids.slice() : [];
+      if (authorUid && scoredUids.indexOf(authorUid) !== -1) {
+        const summary = summarizeLinkFeedback(rec, client);
+        return { status: 409, data: { error: '已反馈过该作品', reason: 'duplicate', code, counts: summary.counts, reported: summary.reported } };
+      }
+      const already = new Set(
+        rec.reports
+          .filter((r) => r && (r.client === client || (!!authorUid && r.authorUid === authorUid)))
+          .map((r) => r.link)
+      );
       if (links.some((l) => already.has(l))) {
         const summary = summarizeLinkFeedback(rec, client);
         return { status: 409, data: { error: '已反馈过该链接异常', reason: 'duplicate', code, counts: summary.counts, reported: summary.reported } };
       }
+      const freshLinks = [...new Set(links)].filter((l) => !already.has(l));
+      if (!freshLinks.length) {
+        const summary = summarizeLinkFeedback(rec, client);
+        return { status: 409, data: { error: '已反馈过该链接异常', reason: 'duplicate', code, counts: summary.counts, reported: summary.reported } };
+      }
       const now = Date.now();
-      for (const link of links) rec.reports.push({ link, client, ts: now });
+      for (const link of freshLinks) rec.reports.push({ link, client, ts: now, ...(authorUid ? { authorUid } : {}) });
       if (rec.reports.length > 2000) rec.reports = rec.reports.slice(-2000);
+      if (authorUid) scoredUids.push(authorUid);
+      rec.scoredUids = scoredUids;
+      const note = str(b.note || b.body || b.message, 2000);
+      const evidence = [];
+      if (Array.isArray(b.evidence)) {
+        for (const item of b.evidence.slice(0, 10)) {
+          const s = str(item, 500);
+          if (s) evidence.push(s);
+        }
+      } else if (typeof b.evidence === 'string' && b.evidence.trim()) {
+        evidence.push(str(b.evidence, 500));
+      }
+      const id = newFeedbackRecordId();
+      const record = {
+        id,
+        kind: 'resource_feedback',
+        reason: reason || 'not_ltx',
+        code,
+        links: freshLinks,
+        note,
+        evidence,
+        client,
+        status: 'pending',
+        created_at: new Date(now).toISOString(),
+        ...(authorUid ? { authorUid, authorName, creditApplied: true } : {}),
+      };
       if (KV) {
-        try { await KV.put('linkfb:' + code, JSON.stringify(rec)); } catch (_) {}
+        let wroteLinkfb = false;
+        const revertLinkfb = async () => {
+          try {
+            if (previous) await kvPut(KV, 'linkfb:' + code, JSON.stringify(previous));
+            else await KV.delete('linkfb:' + code);
+          } catch (_) {}
+        };
+        try {
+          await kvPut(KV, 'linkfb:' + code, JSON.stringify(rec));
+          wroteLinkfb = true;
+          await kvPut(KV, 'feedback:' + id, JSON.stringify(record));
+          if (authorUid) {
+            const credited = await adjustUserContribution(env, authorUid, { score: 2, counts: { feedback: 1 } });
+            if (!credited) throw new Error('account not found');
+          }
+        } catch (e) {
+          try { if (wroteLinkfb) await KV.delete('feedback:' + id); } catch (_) {}
+          await revertLinkfb();
+          throw e;
+        }
       }
       const summary = summarizeLinkFeedback(rec, client);
-      return { status: 200, data: { ok: true, code, counts: summary.counts, reported: summary.reported } };
+      return { status: 200, data: { ok: true, code, id, counts: summary.counts, reported: summary.reported } };
     }
     const id = Date.now();
     const item = {
@@ -1343,10 +1469,126 @@ async function handleFeedback(method, url, request, env, body) {
       client: str(b.client, 128) || 'anon',
       status: 'new',
       created_at: new Date().toISOString(),
+      ...(authorUid ? { authorUid, authorName, creditApplied: false } : {}),
     };
     if (KV) await KV.put('feedback:' + id, JSON.stringify(item));
     return { status: 200, data: { ok: true, id } };
   }
+  return null;
+}
+
+function invertContributionDelta(delta) {
+  if (!delta) return {};
+  const out = {};
+  if (Number(delta.score)) out.score = -Number(delta.score);
+  if (delta.counts && typeof delta.counts === 'object') {
+    const counts = {};
+    for (const [key, value] of Object.entries(delta.counts)) {
+      if (Number(value)) counts[key] = -Number(value);
+    }
+    if (Object.keys(counts).length) out.counts = counts;
+  }
+  return out;
+}
+
+async function handleContributionAdmin(method, url, env, body) {
+  const KV = env && env.LTX_KV;
+  const path = url.pathname;
+  const validId = (v) => /^[0-9]{1,20}$/.test(String(v == null ? '' : v));
+
+  if (path === '/api/v2/contributions/review') {
+    if (method !== 'POST') return { status: 405, data: { error: 'method not allowed' } };
+    if (!KV) return { status: 503, data: { ok: false, reason: 'storage' } };
+    const b = body && typeof body === 'object' ? body : {};
+    const kind = str(b.kind || 'submission', 20);
+    const action = str(b.action, 20);
+    const id = String(b.id == null ? '' : b.id).trim();
+    const okActions = kind === 'submission' ? ['approve', 'reject'] : kind === 'feedback' ? ['accept', 'reject'] : [];
+    if (!okActions.length) return { status: 400, data: { error: 'kind 无效', reason: 'invalidKind' } };
+    if (!validId(id)) return { status: 400, data: { error: 'id 无效', reason: 'invalidId' } };
+    if (okActions.indexOf(action) === -1) return { status: 400, data: { error: 'action 无效', reason: 'invalidAction' } };
+    const key = (kind === 'submission' ? 'submission:' : 'feedback:') + id;
+    let record = null;
+    try { record = await KV.get(key, 'json'); } catch (_) {}
+    if (!record || typeof record !== 'object') return { status: 404, data: { error: '记录不存在', reason: 'notFound' } };
+    if (record.status !== 'pending') return { status: 409, data: { error: '记录已处理', reason: 'invalidState', status: record.status } };
+    const authorUid = String(record.authorUid || '');
+    let delta = null;
+    if (kind === 'submission') {
+      if (action === 'approve' && authorUid) {
+        delta = record.creditApplied === true
+          ? { counts: { approvedSubmissions: 1 } }
+          : { score: 3, counts: { submissions: 1, approvedSubmissions: 1 } };
+      } else if (action === 'reject' && authorUid && record.creditApplied === true) {
+        delta = { score: -3 };
+      }
+    } else if (action === 'accept' && authorUid && record.creditApplied === true) {
+      delta = { counts: { acceptedFeedback: 1 } };
+    } else if (action === 'reject' && authorUid && record.creditApplied === true) {
+      delta = { score: -2 };
+    }
+    if (delta && authorUid) {
+      const updated = await adjustUserContribution(env, authorUid, delta);
+      if (!updated) return { status: 404, data: { error: '用户不存在', reason: 'notFound' } };
+    }
+    record.status = kind === 'submission'
+      ? (action === 'approve' ? 'approved' : 'rejected')
+      : (action === 'accept' ? 'accepted' : 'rejected');
+    record.reviewed_at = new Date().toISOString();
+    if (action === 'reject' && authorUid && record.creditApplied === true) record.creditRefunded = true;
+    if (kind === 'submission' && action === 'approve' && authorUid) record.creditApplied = true;
+    try {
+      await kvPut(KV, key, JSON.stringify(record));
+    } catch (e) {
+      if (delta && authorUid) {
+        try { await adjustUserContribution(env, authorUid, invertContributionDelta(delta)); } catch (_) {}
+      }
+      throw e;
+    }
+    return {
+      status: 200,
+      data: {
+        ok: true,
+        kind,
+        id: String(record.id == null ? id : record.id),
+        status: record.status,
+        creditApplied: record.creditApplied === true,
+      },
+    };
+  }
+
+  if (path === '/api/v2/contributions/pending') {
+    if (method !== 'GET') return { status: 405, data: { error: 'method not allowed' } };
+    if (!KV) return { status: 503, data: { ok: false, reason: 'storage' } };
+    const kind = str(url.searchParams.get('kind') || 'submission', 20);
+    if (kind !== 'submission' && kind !== 'feedback') {
+      return { status: 400, data: { error: 'kind 无效', reason: 'invalidKind' } };
+    }
+    const limitRaw = parseInt(url.searchParams.get('limit') || '20', 10);
+    const limit = Math.min(100, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 20));
+    const prefix = kind === 'submission' ? 'submission:' : 'feedback:';
+    const items = [];
+    let cursor;
+    let scanned = 0;
+    for (let pageNo = 0; pageNo < 25 && items.length < 200; pageNo++) {
+      const listOptions = { prefix, limit: 1000 };
+      if (cursor) listOptions.cursor = cursor;
+      const page = await KV.list(listOptions);
+      for (const key of page.keys || []) {
+        scanned++;
+        const rec = await KV.get(key.name, 'json');
+        if (!rec || rec.status !== 'pending') continue;
+        if (kind === 'feedback' && !(Array.isArray(rec.links) && rec.links.length)) continue;
+        items.push(rec);
+        if (items.length >= 200) break;
+      }
+      if (page.list_complete || !page.cursor || page.cursor === cursor) break;
+      cursor = page.cursor;
+    }
+    items.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    return { status: 200, data: { ok: true, kind, scanned, total: items.length, items: items.slice(0, limit) } };
+  }
+
   return null;
 }
 
@@ -3004,6 +3246,8 @@ async function dispatch(method, url, request, env, body, ctx) {
   }
 
   if (path.startsWith('/api/v2/')) {
+    const contributionAdmin = await handleContributionAdmin(method, url, env, body);
+    if (contributionAdmin) return contributionAdmin;
     if (path === '/api/v2/app/version') return { status: 200, data: { ok: true, version: 'v4.6.0' } };
     return { status: 200, data: { ok: true, data: {} } };
   }
