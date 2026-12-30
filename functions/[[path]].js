@@ -13,6 +13,7 @@
 import {
   loadCatalog,
   loadPublicLists,
+  loadKvPublicLists,
   homeFirstPage,
   actorFirstPage,
   findItem,
@@ -164,7 +165,10 @@ export async function onRequest(context) {
     let publicLists = [];
     try {
       publicLists = await loadPublicLists(env, request);
+      const kvLists = await loadKvPublicLists(env);
+      if (kvLists.length) publicLists = publicLists.concat(kvLists);
     } catch (_) {}
+    publicLists.sort((a, b) => Number(b.likes || 0) - Number(a.likes || 0));
     const html = await renderPlaylist({
       origin,
       env,

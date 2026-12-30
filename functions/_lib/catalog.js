@@ -59,6 +59,49 @@ export function loadPublicLists(env, request) {
   return publicListsPromise;
 }
 
+/** User-created public playlists stored in KV (`ulist:*`), metadata only. */
+export async function loadKvPublicLists(env) {
+  const KV = env && env.LTX_KV;
+  if (!KV || typeof KV.list !== 'function' || typeof KV.get !== 'function') return [];
+  const out = [];
+  let cursor = null;
+  for (let i = 0; i < 5; i++) {
+    let page;
+    try {
+      page = await KV.list(cursor ? { prefix: 'ulist:', cursor } : { prefix: 'ulist:' });
+    } catch (_) {
+      break;
+    }
+    for (const k of page.keys || []) {
+      try {
+        const rec = await KV.get(k.name, 'json');
+        if (!rec || !rec.id || rec.visibility !== 'public') continue;
+        const likedBy = Array.isArray(rec.likedBy) ? rec.likedBy : [];
+        out.push({
+          id: rec.id,
+          title: rec.title || '',
+          description: rec.description || '',
+          visibility: 'public',
+          itemCount: Array.isArray(rec.items) ? rec.items.length : Number(rec.itemCount) || 0,
+          likes: (Number(rec.baseLikes) || 0) + likedBy.length,
+          liked: false,
+          mine: false,
+          authorUid: rec.authorUid || '',
+          authorName: rec.authorName || '',
+          authorLevel: Number(rec.authorLevel) || 0,
+          covers: Array.isArray(rec.covers) ? rec.covers : [],
+          version: Number(rec.version) || 1,
+          createdAt: Number(rec.createdAt) || 0,
+          updatedAt: Number(rec.updatedAt) || 0,
+        });
+      } catch (_) {}
+    }
+    if (page.list_complete) break;
+    cursor = page.cursor;
+  }
+  return out;
+}
+
 function hash64(str) {
   // Cheap deterministic 64-hex identifier (eight FNV-1a lanes).
   let out = '';

@@ -589,6 +589,430 @@ async function handleFeedback(method, url, request, env, body) {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Playlists (anonymous edit-key model, KV-backed)
+// ---------------------------------------------------------------------------
+const LIST_PREFIX = 'ulist:';
+const LIST_LIKE_PREFIX = 'ulike:';
+const LIST_ID_CHARS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LIST_EDIT_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+
+function randChars(alphabet, len) {
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+function cleanListId(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^[A-Za-z0-9_-]{6,16}$/.test(s) ? s : '';
+}
+
+function cleanListEditKey(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^[A-Za-z0-9_-]{16,64}$/.test(s) ? s : '';
+}
+
+function parseEditKeysHeader(request) {
+  try {
+    const raw = request.headers.get('X-LTX-Edit-Keys');
+    if (!raw) return {};
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const id = cleanListId(k);
+      const key = cleanListEditKey(v);
+      if (id && key) out[id] = key;
+    }
+    return out;
+  } catch (_) {
+    return {};
+  }
+}
+
+function normalizeListItems(items) {
+  const out = [];
+  const seen = new Set();
+  if (!Array.isArray(items)) return out;
+  for (const raw of items.slice(0, 3000)) {
+    const code = str(typeof raw === 'string' ? raw : raw && raw.code, 64).toUpperCase();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const row = { code };
+    const note = str(typeof raw === 'object' && raw ? raw.note : '', 200);
+    if (note) row.note = note;
+    out.push(row);
+  }
+  return out;
+}
+
+async function catalogItemsForList(catalog, items) {
+  const out = [];
+  for (const row of items) {
+    const hit = catalog ? findItem(catalog, row.code) : null;
+    if (hit) {
+      const obj = Object.assign({}, hit.item);
+      if (row.note) obj.note = row.note;
+      out.push(obj);
+    } else {
+      const obj = {
+        code: row.code, title: '', title_zh: '', actors: [], date: '', maker: '', cover: '', url: '',
+        score: 0, votes: 0, pending: true, shot: '', subtitle: '', link: '', linkType: '', size: 0, genres: [],
+      };
+      if (row.note) obj.note = row.note;
+      out.push(obj);
+    }
+  }
+  return out;
+}
+
+function listCovers(catalog, items) {
+  const covers = [];
+  for (const row of items) {
+    if (covers.length >= 12) break;
+    const hit = catalog ? findItem(catalog, row.code) : null;
+    if (hit && hit.item && hit.item.cover) {
+      covers.push({ code: row.code, cover: hit.item.cover, title: hit.item.title_zh || hit.item.title || '' });
+    }
+  }
+  return covers;
+}
+
+function kvListMeta(rec, opts) {
+  const client = (opts && opts.client) || '';
+  const editKeys = (opts && opts.editKeys) || null;
+  const likedBy = Array.isArray(rec.likedBy) ? rec.likedBy : [];
+  return {
+    id: rec.id,
+    title: rec.title || '',
+    description: rec.description || '',
+    visibility: rec.visibility === 'public' ? 'public' : 'unlisted',
+    itemCount: Array.isArray(rec.items) ? rec.items.length : Number(rec.itemCount) || 0,
+    likes: (Number(rec.baseLikes) || 0) + likedBy.length,
+    liked: client ? likedBy.indexOf(client) !== -1 : false,
+    mine: !!(rec.editKey && editKeys && editKeys[rec.id] === rec.editKey),
+    authorUid: rec.authorUid || '',
+    authorName: rec.authorName || '',
+    authorLevel: Number(rec.authorLevel) || 0,
+    covers: Array.isArray(rec.covers) ? rec.covers : [],
+    version: Number(rec.version) || 1,
+    createdAt: Number(rec.createdAt) || 0,
+    updatedAt: Number(rec.updatedAt) || 0,
+  };
+}
+
+async function readKvList(env, id) {
+  if (!env || !env.LTX_KV || !id) return null;
+  try {
+    const rec = await env.LTX_KV.get(LIST_PREFIX + id, 'json');
+    return rec && typeof rec === 'object' ? rec : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function kvPublicRecords(env) {
+  const KV = env && env.LTX_KV;
+  if (!KV || typeof KV.list !== 'function') return [];
+  const out = [];
+  let cursor = null;
+  for (let i = 0; i < 5; i++) {
+    let page;
+    try {
+      page = await KV.list(cursor ? { prefix: LIST_PREFIX, cursor } : { prefix: LIST_PREFIX });
+    } catch (_) {
+      break;
+    }
+    for (const k of page.keys || []) {
+      try {
+        const rec = await KV.get(k.name, 'json');
+        if (rec && rec.id && rec.visibility === 'public') out.push(rec);
+      } catch (_) {}
+    }
+    if (page.list_complete) break;
+    cursor = page.cursor;
+  }
+  return out;
+}
+
+async function seedListMeta(env, seed, client) {
+  let likedBy = [];
+  if (env && env.LTX_KV) {
+    try {
+      const ov = await env.LTX_KV.get(LIST_LIKE_PREFIX + seed.id, 'json');
+      if (ov && Array.isArray(ov.likedBy)) likedBy = ov.likedBy;
+    } catch (_) {}
+  }
+  return Object.assign({}, seed, {
+    likes: (Number(seed.likes) || 0) + likedBy.length,
+    liked: client ? likedBy.indexOf(client) !== -1 : false,
+    mine: false,
+  });
+}
+
+async function fullListData(catalog, rec, opts) {
+  const meta = kvListMeta(rec, opts);
+  const items = await catalogItemsForList(catalog, Array.isArray(rec.items) ? rec.items : []);
+  const out = Object.assign({}, meta, { items });
+  if (opts && opts.includeEditKey && rec.editKey) out.editKey = rec.editKey;
+  return out;
+}
+
+async function handleLists(method, url, request, env, body) {
+  const path = url.pathname;
+  const KV = env && env.LTX_KV;
+  const isListsRoot = path === '/api/lists';
+  const isListItem = path.indexOf('/api/lists/') === 0;
+  if (!isListsRoot && !isListItem) return null;
+  const editKeys = parseEditKeysHeader(request);
+  const headerKey = cleanListEditKey(request.headers.get('X-LTX-Edit-Key') || '');
+  const b = body && typeof body === 'object' ? body : {};
+  const client = str(url.searchParams.get('client') || b.client || request.headers.get('X-LTX-Client') || '', 128);
+
+  if (isListsRoot && method === 'GET') {
+    const scope = url.searchParams.get('scope') || 'public';
+    const sort = url.searchParams.get('sort') || 'hot';
+    const q = str(url.searchParams.get('q'), 80).toLowerCase();
+    const author = str(url.searchParams.get('author'), 80).toLowerCase();
+    const codeFilter = str(url.searchParams.get('code'), 64).toUpperCase();
+    const limitRaw = Number.parseInt(url.searchParams.get('limit') || '20', 10);
+    const offsetRaw = Number.parseInt(url.searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 60) : 20;
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+
+    if (scope === 'mine') {
+      const mineItems = [];
+      for (const id of Object.keys(editKeys).slice(0, 60)) {
+        const rec = await readKvList(env, id);
+        if (!rec || rec.editKey !== editKeys[id]) continue;
+        const meta = kvListMeta(rec, { client, editKeys });
+        meta.mine = true;
+        if (codeFilter) {
+          const hit = (rec.items || []).find((x) => x.code === codeFilter);
+          meta.probe = { code: codeFilter, contains: !!hit, note: hit && hit.note ? hit.note : '' };
+        }
+        mineItems.push(meta);
+      }
+      return { status: 200, data: { items: mineItems, total: mineItems.length, hasMore: false } };
+    }
+
+    let items = [];
+    if (scope === 'public') {
+      const seed = await loadPublicLists(env, request);
+      for (const s of seed) items.push(await seedListMeta(env, s, client));
+      for (const rec of await kvPublicRecords(env)) items.push(kvListMeta(rec, { client }));
+      if (q) {
+        items = items.filter((x) => (String(x.title || '') + ' ' + String(x.description || '')).toLowerCase().indexOf(q) !== -1);
+      }
+      if (author) {
+        items = items.filter((x) =>
+          String(x.authorUid || '').toLowerCase() === author ||
+          String(x.authorName || '').toLowerCase().indexOf(author) !== -1
+        );
+      }
+      if (sort === 'new') items.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+      else if (sort === 'items') items.sort((a, b) => Number(b.itemCount || 0) - Number(a.itemCount || 0));
+      else items.sort((a, b) => Number(b.likes || 0) - Number(a.likes || 0) || Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    } else if (scope === 'saved') {
+      const seed = await loadPublicLists(env, request);
+      const ids = (url.searchParams.get('ids') || '').split(',').map((x) => cleanListId(x)).filter(Boolean).slice(0, 60);
+      for (const id of ids) {
+        const s = seed.find((x) => String(x.id) === id);
+        if (s) {
+          items.push(await seedListMeta(env, s, client));
+          continue;
+        }
+        const rec = await readKvList(env, id);
+        if (rec) items.push(kvListMeta(rec, { client }));
+      }
+    } else {
+      return { status: 400, data: { error: '未知的片单范围', reason: 'invalidScope' } };
+    }
+    const pageItems = items.slice(offset, offset + limit).map((x) => {
+      const out = Object.assign({}, x);
+      delete out.likedBy;
+      delete out.editKey;
+      return out;
+    });
+    return { status: 200, data: { items: pageItems, total: items.length, hasMore: offset + pageItems.length < items.length } };
+  }
+
+  if (isListItem && method === 'GET') {
+    const id = cleanListId(path.slice('/api/lists/'.length));
+    if (!id) return { status: 404, data: { reason: 'notFound' } };
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    const seed = await loadPublicLists(env, request);
+    const found = seed.find((x) => String(x.id) === id);
+    if (found) {
+      const seen = new Set();
+      const items = [];
+      for (const cover of Array.isArray(found.covers) ? found.covers : []) {
+        const code = String((cover && cover.code) || '').toUpperCase();
+        if (!code || seen.has(code)) continue;
+        seen.add(code);
+        const hit = catalog ? findItem(catalog, code) : null;
+        if (hit) items.push(hit.item);
+      }
+      const meta = await seedListMeta(env, found, client);
+      return { status: 200, data: Object.assign({}, meta, { items }) };
+    }
+    const rec = await readKvList(env, id);
+    if (!rec) return { status: 404, data: { reason: 'notFound' } };
+    const mine = !!(headerKey && rec.editKey === headerKey) || !!(editKeys[id] && editKeys[id] === rec.editKey);
+    const data = await fullListData(catalog, rec, { client, editKeys });
+    data.mine = mine;
+    return { status: 200, data };
+  }
+
+  if (!KV) return { status: 503, data: { error: '片单服务尚未启用', reason: 'kvUnavailable' } };
+
+  if (isListsRoot && method === 'POST') {
+    const title = str(b.title, 80).trim();
+    if ([...title].length < 2) return { status: 400, data: { error: '片单标题至少需要 2 个字', reason: 'invalidTitle' } };
+    const description = str(b.description, 200);
+    const visibility = b.visibility === 'public' ? 'public' : 'unlisted';
+    const items = normalizeListItems(b.items);
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    let id = '';
+    const seed = await loadPublicLists(env, request);
+    for (let i = 0; i < 6; i++) {
+      const cand = randChars(LIST_ID_CHARS, 8);
+      if (seed.some((s) => String(s.id) === cand)) continue;
+      if (await readKvList(env, cand)) continue;
+      id = cand;
+      break;
+    }
+    if (!id) return { status: 500, data: { error: '片单创建失败', reason: 'listId' } };
+    const now = Date.now();
+    const authorUid = client ? 'u_' + client.slice(0, 8) : 'u_anon0000';
+    const rec = {
+      id, title, description, visibility, items, baseLikes: 0, likedBy: [],
+      authorUid, authorName: '', authorLevel: 0, covers: listCovers(catalog, items),
+      version: 1, createdAt: now, updatedAt: now, editKey: randChars(LIST_EDIT_CHARS, 26), client,
+    };
+    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    const data = await fullListData(catalog, rec, { client, editKeys, includeEditKey: true });
+    data.mine = true;
+    return { status: 200, data };
+  }
+
+  if (path === '/api/lists/update' && method === 'POST') {
+    const id = cleanListId(b.id);
+    const rec = await readKvList(env, id);
+    if (!rec) return { status: 404, data: { reason: 'notFound' } };
+    const ek = cleanListEditKey(b.editKey || '') || headerKey;
+    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    if (b.expectedVersion != null && Number(b.expectedVersion) !== Number(rec.version)) {
+      return { status: 409, data: { error: '片单已在其他设备更新', reason: 'versionConflict' } };
+    }
+    const title = str(b.title != null ? b.title : rec.title, 80).trim();
+    if ([...title].length < 2) return { status: 400, data: { error: '片单标题至少需要 2 个字', reason: 'invalidTitle' } };
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    rec.title = title;
+    rec.description = b.description != null ? str(b.description, 200) : rec.description || '';
+    rec.visibility = b.visibility === 'public' ? 'public' : b.visibility === 'unlisted' ? 'unlisted' : rec.visibility;
+    if (b.items != null) rec.items = normalizeListItems(b.items);
+    rec.covers = listCovers(catalog, rec.items || []);
+    rec.version = Number(rec.version) + 1;
+    rec.updatedAt = Date.now();
+    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    const data = await fullListData(catalog, rec, { client, editKeys });
+    data.mine = true;
+    return { status: 200, data };
+  }
+
+  if (path === '/api/lists/items' && method === 'POST') {
+    const id = cleanListId(b.id);
+    const rec = await readKvList(env, id);
+    if (!rec) return { status: 404, data: { reason: 'notFound' } };
+    const ek = cleanListEditKey(b.editKey || '') || headerKey;
+    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    if (b.expectedVersion != null && Number(b.expectedVersion) !== Number(rec.version)) {
+      return { status: 409, data: { error: '片单已在其他设备更新', reason: 'versionConflict' } };
+    }
+    const action = b.action === 'remove' ? 'remove' : 'add';
+    const incoming = normalizeListItems(
+      Array.isArray(b.codes) ? b.codes.map((c) => ({ code: c })) : b.code ? [{ code: b.code }] : []
+    );
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    let items = Array.isArray(rec.items) ? rec.items.slice() : [];
+    if (action === 'remove') {
+      const drop = new Set(incoming.map((x) => x.code));
+      items = items.filter((x) => !drop.has(x.code));
+    } else {
+      const have = new Set(items.map((x) => x.code));
+      for (const row of incoming) if (!have.has(row.code)) { items.push(row); have.add(row.code); }
+    }
+    rec.items = items;
+    rec.covers = listCovers(catalog, items);
+    rec.version = Number(rec.version) + 1;
+    rec.updatedAt = Date.now();
+    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    const data = await fullListData(catalog, rec, { client, editKeys });
+    data.mine = true;
+    return { status: 200, data };
+  }
+
+  if (path === '/api/lists/delete' && method === 'POST') {
+    const id = cleanListId(b.id);
+    const rec = await readKvList(env, id);
+    if (!rec) return { status: 404, data: { reason: 'notFound' } };
+    const ek = cleanListEditKey(b.editKey || '') || headerKey;
+    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    await KV.delete(LIST_PREFIX + id);
+    try {
+      await KV.delete(LIST_LIKE_PREFIX + id);
+    } catch (_) {}
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/lists/like' && method === 'POST') {
+    const id = cleanListId(b.id);
+    if (!id) return { status: 404, data: { reason: 'notFound' } };
+    const like = !!b.like;
+    const cl = str(b.client || client || 'anon', 128);
+    const seed = await loadPublicLists(env, request);
+    const s = seed.find((x) => String(x.id) === id);
+    if (s) {
+      let ov = null;
+      try {
+        ov = await KV.get(LIST_LIKE_PREFIX + id, 'json');
+      } catch (_) {}
+      const likedBy = ov && Array.isArray(ov.likedBy) ? ov.likedBy.slice() : [];
+      const has = likedBy.indexOf(cl) !== -1;
+      if (like && !has) likedBy.push(cl);
+      else if (!like && has) likedBy.splice(likedBy.indexOf(cl), 1);
+      await KV.put(LIST_LIKE_PREFIX + id, JSON.stringify({ likedBy }));
+      return { status: 200, data: { likes: (Number(s.likes) || 0) + likedBy.length, liked: likedBy.indexOf(cl) !== -1 } };
+    }
+    const rec = await readKvList(env, id);
+    if (!rec) return { status: 404, data: { reason: 'notFound' } };
+    const likedBy = Array.isArray(rec.likedBy) ? rec.likedBy.slice() : [];
+    const has = likedBy.indexOf(cl) !== -1;
+    if (like && !has) likedBy.push(cl);
+    else if (!like && has) likedBy.splice(likedBy.indexOf(cl), 1);
+    rec.likedBy = likedBy;
+    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    return { status: 200, data: { likes: (Number(rec.baseLikes) || 0) + likedBy.length, liked: likedBy.indexOf(cl) !== -1 } };
+  }
+
+  return { status: 404, data: { reason: 'notFound' } };
+}
+
 async function dispatch(method, url, request, env, body) {
   const path = url.pathname;
 
@@ -606,6 +1030,9 @@ async function dispatch(method, url, request, env, body) {
 
   const feedback = await handleFeedback(method, url, request, env, body);
   if (feedback) return feedback;
+
+  const lists = await handleLists(method, url, request, env, body);
+  if (lists) return lists;
 
   if (path === '/api/trending/pulse' && method === 'POST') {
     return { status: 200, data: { ok: true } };
@@ -698,59 +1125,6 @@ async function dispatch(method, url, request, env, body) {
   }
 
   if (path.startsWith('/api/me/')) {
-    return { status: 401, data: { reason: 'auth' } };
-  }
-
-  if (path === '/api/lists' && method === 'GET') {
-    const lists = await loadPublicLists(env, request);
-    const scope = url.searchParams.get('scope') || 'public';
-    const sort = url.searchParams.get('sort') || 'hot';
-    const idsRaw = url.searchParams.get('ids') || '';
-    const ids = idsRaw ? idsRaw.split(',').map((x) => x.trim()).filter(Boolean) : null;
-    let items = lists.slice();
-    if (ids) {
-      const allowed = new Set(ids);
-      items = items.filter((x) => allowed.has(String(x.id)));
-    } else if (scope !== 'public') {
-      items = [];
-    }
-    items.sort((a, b) => {
-      if (sort === 'new') return Number(b.createdAt || 0) - Number(a.createdAt || 0);
-      if (sort === 'items') return Number(b.itemCount || 0) - Number(a.itemCount || 0);
-      return Number(b.likes || 0) - Number(a.likes || 0);
-    });
-    const limitRaw = Number.parseInt(url.searchParams.get('limit') || '20', 10);
-    const offsetRaw = Number.parseInt(url.searchParams.get('offset') || '0', 10);
-    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 60) : 20;
-    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
-    const pageItems = items.slice(offset, offset + limit);
-    return {
-      status: 200,
-      data: { items: pageItems, total: items.length, hasMore: offset + pageItems.length < items.length },
-    };
-  }
-  if (path.startsWith('/api/lists/') && method === 'GET') {
-    const id = path.slice('/api/lists/'.length);
-    const lists = await loadPublicLists(env, request);
-    const found = lists.find((x) => String(x.id) === id);
-    if (!found) return { status: 404, data: { reason: 'notFound' } };
-    let catalog = null;
-    try {
-      catalog = await loadCatalog(env, request);
-    } catch (_) {}
-    const seen = new Set();
-    const items = [];
-    for (const cover of Array.isArray(found.covers) ? found.covers : []) {
-      const code = String((cover && cover.code) || '').toUpperCase();
-      if (!code || seen.has(code)) continue;
-      seen.add(code);
-      const hit = catalog ? findItem(catalog, code) : null;
-      if (hit) items.push(hit.item);
-    }
-    return { status: 200, data: { ...found, items } };
-  }
-  if (path.startsWith('/api/lists')) {
-    if (method === 'GET') return { status: 404, data: { reason: 'notFound' } };
     return { status: 401, data: { reason: 'auth' } };
   }
 
