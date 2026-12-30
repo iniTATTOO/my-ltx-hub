@@ -55,6 +55,7 @@
 - 普通（未带会话头）的 `/api/*` 请求由 `functions/api/[[path]].js` 路由到 `functions/_lib/legacy_api.js`，保证旧版前端继续可用。
 - 运行时目录 `data/catalog.json` 由 `scripts/build_catalog.py` 在每次同步工作流中自动重建，字段与前端原始协议保持一致（`actorTotals` / `genreTotals` / `updated_at` 毫秒时间戳等）。
 - **简繁检索归一化与屏蔽规则**：与原站 r24_i3 一致，`/api/items*` 的自由搜索、`actor` / `actors` / `genres` / `maker` / `hideActors` 筛选、SSR 演员首屏，以及 `/api/lists` 的片单文字搜索支持中文简体/繁体自动互认；规则使用 `functions/_lib/han-variants.js` 中由 OpenCC `TSCharacters`（Apache-2.0）生成的 3,221 组字符等价映射，只影响匹配，不改写返回的标题、演员名等字段。屏蔽女优遵循原站 r23_i4：只隐藏她的单体作品，多人合演作品不受影响。
+- **排序窗口与本地热门**：与原站客户端协议对齐，`/api/items*` 的 `sort.field` 接受 `score` / `trending` / `recommend` / `date` / `added` / `size` / `code` / `comments` / `list`，未知字段返回 400 `invalidQuery`。`score` 排序使用 `scoreWindow`（`24h` / `7d` / `30d`，缺省 `24h`），优先展示窗口内入库作品，再按 rank、评分和 votes 决胜，`asc` 时反转优先顺序；`trending` 使用 `trendWindow`（缺省 `24h`）。活跃窗口取值非法（含显式 `null`）返回 400 `invalidQuery`，非活跃窗口字段被忽略。目录不包含原站实时趋势数据，因此克隆的热门排序、条目 `trend` 与 `trendSummary` 使用本地 `comments` / `people` / `likers` / `lists` / `votes` 活动计数按窗口衰减计算，`trendSummary.source` 固定为 `local`；前 20 条带 `trend.rank`，`total` 为本地有热度条目的数量。
 
 原自建前端仍保留为翻译/备用页：`/v2`（即 `v2.html`）保留 Google 翻译按钮；原 `/playlist` 的旧版页面位于 `/v2playlist`。中文标题（`title_zh`）同时由原版前端按语言设置自动展示。
 
@@ -67,7 +68,7 @@
    - 左侧女优分类抽屉实时统计，右侧自适应栅格卡片流。
 2. **纯前端零延迟检索**：
    - 支持番号、女优、片商、日文/中文标题拼音模糊检索。
-   - 多维度即时排序（评分、日期、入库时间、体积、番号、随机排序）。
+   - 多维度即时排序（评分/热门的时间窗口 24h、7d、30d，日期、入库时间、体积、番号、随机排序）。
    - 无限滚动触底平滑加载（`IntersectionObserver`）。
 3. **下载中枢与集成设置**：
    - 一键复制 ed2k / 磁力链接，支持精简文件名。

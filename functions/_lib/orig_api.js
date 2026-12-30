@@ -557,15 +557,28 @@ async function handleItems(method, url, request, env, body) {
   const catalog = await loadCatalog(env, request);
   if (url.pathname === '/api/items' && method === 'GET') {
     const params = Object.fromEntries(url.searchParams.entries());
+    let data;
+    try {
+      data = queryCatalog(catalog, { ...params, limit: params.limit || 60 }, { metadataIncluded: true });
+    } catch (err) {
+      if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
+      throw err;
+    }
     return {
       status: 200,
-      data: queryCatalog(catalog, { ...params, limit: params.limit || 60 }, { metadataIncluded: true }),
+      data,
     };
   }
   if (url.pathname === '/api/items/query' && method === 'POST') {
     const p = body && typeof body === 'object' ? body : {};
     const metadataIncluded = p.metadata !== false;
-    const data = queryCatalog(catalog, p, { metadataIncluded });
+    let data;
+    try {
+      data = queryCatalog(catalog, p, { metadataIncluded });
+    } catch (err) {
+      if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
+      throw err;
+    }
     if (p.responseMode === 'downloadedCount') {
       return { status: 200, data: { snapshot: data.snapshot, downloadedCount: data.total } };
     }

@@ -13,6 +13,22 @@ const CATALOG_PATH = '/data/catalog.json';
 const PAGE_SIZE = 60;
 const TOP_ACTORS = 48;
 const TOP_LIMIT = 2000;
+const SORT_FIELDS = new Set([
+  'score',
+  'trending',
+  'recommend',
+  'date',
+  'added',
+  'size',
+  'code',
+  'comments',
+  'list',
+]);
+const WINDOW_MS = Object.freeze({
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+});
 
 let cachePromise = null;
 
@@ -185,6 +201,10 @@ function buildCatalog(raw) {
       size: Number(item.size) || 0,
       added,
       comments: Number(item.comments) || 0,
+      people: Number(item.people) || 0,
+      likers: Number(item.likers) || 0,
+      lists: Number(item.lists) || 0,
+      votes: votesN,
       pending: !!item.pending,
       hasSub: !!item.subtitle,
       solo: actors.length === 1,
@@ -321,6 +341,43 @@ function parseIntSafe(v, dflt) {
   return Number.isFinite(n) ? Math.trunc(n) : dflt;
 }
 
+function invalidQueryError() {
+  const err = new Error('invalidQuery');
+  err.code = 'invalidQuery';
+  return err;
+}
+
+/**
+ * Local trending score.  The original service exposes a live trend feed that
+ * is not part of our own catalogue, so this derives a deterministic heat
+ * score from the engagement counters we already own and decays it over the
+ * selected window.  API responses label the source as "local" so clients can
+ * distinguish it from the original's live numbers.
+ */
+function trendFor(p, window, now) {
+  const spanDays = window === '7d' ? 7 : window === '30d' ? 30 : 1;
+  const activity =
+    p.comments * 4 +
+    p.people * 3 +
+    p.likers * 5 +
+    p.lists * 0.1 +
+    Math.sqrt(Math.max(0, p.votes)) * 1.5;
+  if (!(activity > 0)) return null;
+  const days = p.added > 0 ? Math.max(0, (now - p.added) / 86400000) : 3650;
+  const weight = 0.05 + 0.95 * Math.pow(0.5, days / spanDays);
+  const score = Math.round(activity * weight * 100) / 100;
+  let badge = 'hot';
+  if (days <= 2) badge = 'rising';
+  else if (p.comments + p.people >= 8 || p.likers >= 20) badge = 'hot';
+  else if (p.votes >= 1500) badge = 'downloads';
+  else if (p.lists >= 10) badge = 'listed';
+  return { score, heat: Math.round(activity), badge };
+}
+
+function windowBucket(p, window, now) {
+  return p.added > 0 && p.added >= now - WINDOW_MS[window] ? 1 : 0;
+}
+
 function normalizeParams(input, defaults) {
   const p = input && typeof input === 'object' ? input : {};
   const genres = Array.isArray(p.genres) ? p.genres.filter((x) => typeof x === 'string' && x) : [];
@@ -330,6 +387,30 @@ function normalizeParams(input, defaults) {
   const limit = Math.min(Math.max(1, parseIntSafe(p.limit, defaults.limit || PAGE_SIZE)), TOP_LIMIT);
   const offset = Math.max(0, parseIntSafe(p.offset, 0));
   const sortRaw = p.sort && typeof p.sort === 'object' ? p.sort : null;
+  let field = defaults.sortField || 'score';
+  if (sortRaw && Object.prototype.hasOwnProperty.call(sortRaw, 'field')) {
+    if (typeof sortRaw.field !== 'string' || !SORT_FIELDS.has(sortRaw.field)) throw invalidQueryError();
+    field = sortRaw.field;
+  }
+  if (!SORT_FIELDS.has(field)) throw invalidQueryError();
+  let scoreWindow = null;
+  let trendWindow = null;
+  if (field === 'score') {
+    if (Object.prototype.hasOwnProperty.call(p, 'scoreWindow')) {
+      if (typeof p.scoreWindow !== 'string' || !WINDOW_MS[p.scoreWindow]) throw invalidQueryError();
+      scoreWindow = p.scoreWindow;
+    } else {
+      scoreWindow = '24h';
+    }
+  }
+  if (field === 'trending') {
+    if (Object.prototype.hasOwnProperty.call(p, 'trendWindow')) {
+      if (typeof p.trendWindow !== 'string' || !WINDOW_MS[p.trendWindow]) throw invalidQueryError();
+      trendWindow = p.trendWindow;
+    } else {
+      trendWindow = '24h';
+    }
+  }
   const q = typeof p.q === 'string' ? p.q.trim() : '';
   const actor = typeof p.actor === 'string' && p.actor ? p.actor : null;
   const maker = typeof p.maker === 'string' && p.maker ? p.maker : null;
@@ -359,9 +440,11 @@ function normalizeParams(input, defaults) {
     hideActors,
     hideActorKeys: hideActors.map((a) => foldHan(a)),
     sort: {
-      field: sortRaw && typeof sortRaw.field === 'string' ? sortRaw.field : (defaults.sortField || 'score'),
+      field,
       dir: sortRaw && sortRaw.dir === 'asc' ? 'asc' : (sortRaw && sortRaw.dir === 'desc' ? 'desc' : (defaults.sortDir || 'desc')),
     },
+    scoreWindow,
+    trendWindow,
     recommend: p.recommend && typeof p.recommend === 'object' ? p.recommend : null,
     limit,
     offset,
@@ -403,7 +486,7 @@ function matches(p, q, sets) {
   return true;
 }
 
-function sortMatched(list, q) {
+function sortMatched(list, q, now) {
   const { field, dir } = q.sort;
   const sign = dir === 'asc' ? 1 : -1;
   const wantIndex = new Map();
@@ -432,11 +515,21 @@ function sortMatched(list, q) {
     case 'list':
       cmp = (a, b) => sign * (a.added - b.added);
       break;
-    case 'trending':
     case 'recommend':
     case 'score':
     default:
-      cmp = (a, b) => sign * (a.rank - b.rank) || sign * (a.score - b.score) || a.index - b.index;
+      cmp = (a, b) => {
+        const c = q.scoreWindow
+          ? sign * (windowBucket(a, q.scoreWindow, now) - windowBucket(b, q.scoreWindow, now))
+          : 0;
+        return (
+          c ||
+          sign * (a.rank - b.rank) ||
+          sign * (a.score - b.score) ||
+          (q.sort.field === 'score' ? sign * (a.votes - b.votes) : 0) ||
+          a.index - b.index
+        );
+      };
       break;
   }
   list.sort(cmp);
@@ -444,6 +537,7 @@ function sortMatched(list, q) {
 
 export function queryCatalog(catalog, rawParams, opts = {}) {
   const q = normalizeParams(rawParams, opts);
+  const now = Date.now();
   const sets = {
     want: q.wantCodes ? new Set(q.wantCodes.map((c) => String(c).toUpperCase())) : null,
     actors: q.actorKeys && q.actorKeys.length ? new Set(q.actorKeys) : null,
@@ -455,6 +549,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   let matched = catalog.prepared.filter((p) => matches(p, q, sets));
 
   // `recommend.similarTo` — basic related works fallback.
+  let trendMap = null;
   if (q.recommend && q.recommend.similarTo) {
     const target = catalog.byCode.get(String(q.recommend.similarTo).toUpperCase());
     if (target) {
@@ -474,8 +569,26 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     } else {
       matched = [];
     }
+  } else if (q.sort.field === 'trending') {
+    trendMap = new Map();
+    matched = matched.filter((p) => {
+      const trend = trendFor(p, q.trendWindow, now);
+      if (!trend) return false;
+      trendMap.set(p, trend);
+      return true;
+    });
+    matched.sort(
+      (a, b) =>
+        trendMap.get(b).score - trendMap.get(a).score ||
+        b.rank - a.rank ||
+        b.score - a.score ||
+        a.index - b.index
+    );
+    for (let i = 0; i < Math.min(20, matched.length); i++) {
+      trendMap.get(matched[i]).rank = i + 1;
+    }
   } else {
-    sortMatched(matched, q);
+    sortMatched(matched, q, now);
   }
 
   const total = matched.length;
@@ -506,7 +619,14 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const includeMeta = metadataIncluded || ssrMeta;
 
   const base = {
-    items: page.map((p) => (ssrMeta ? stripSsrItem(p.item) : stripItemLink(p.item))),
+    items: page.map((p) => {
+      const item = ssrMeta ? stripSsrItem(p.item) : stripItemLink(p.item);
+      if (trendMap) {
+        const trend = trendMap.get(p);
+        if (trend) item.trend = { ...trend };
+      }
+      return item;
+    }),
     total,
     offset: q.offset,
     limit: q.limit,
@@ -532,6 +652,14 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     avatars: metadataIncluded || ssrMeta ? catalog.avatars : {},
     genres: metadataIncluded || ssrMeta ? catalog.genres : {},
   };
+  if (trendMap) {
+    base.trendSummary = {
+      window: q.trendWindow,
+      updatedAt: Number(catalog.updatedAt) || 0,
+      activeCount: matched.length,
+      source: 'local',
+    };
+  }
   if (opts.extraMeta && typeof opts.extraMeta === 'object') Object.assign(base, opts.extraMeta);
   return base;
 }
