@@ -529,6 +529,8 @@ def main():
                     help="skip per-code JavDB search (use with --prefix-search without a login cookie)")
     ap.add_argument("--rating-only", action="store_true",
                     help="only target items missing score or votes (useful for refreshing old rating cache)")
+    ap.add_argument("--no-vid-only", action="store_true",
+                    help="only target items without a known JavDB video id (requires the guest search endpoint)")
     ap.add_argument("--cookie-file", default=os.environ.get("JAVDB_COOKIE_FILE", ""),
                     help="browser-exported JavDB cookies (JSON/Netscape/raw header); never stored")
     args = ap.parse_args()
@@ -562,6 +564,8 @@ def main():
     targets = []
     for it in items:
         if args.rating_only and it.get("score") and it.get("votes"):
+            continue
+        if args.no_vid_only and get_cover_vid(it):
             continue
         g = score_gap(it)
         if g > 0:
