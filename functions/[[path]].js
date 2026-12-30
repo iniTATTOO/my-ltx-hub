@@ -107,6 +107,28 @@ const SSR_ONLY_QUERY_KEYS = [
   'id',
 ];
 
+const PUBLIC_DATA_FILES = new Set([
+  '/data/movies-manifest.json',
+  '/data/code-index.json',
+  '/data/dmm-cover-map.json',
+  '/data/jb-cover-map.json',
+]);
+
+function isPublicDataPath(path) {
+  return PUBLIC_DATA_FILES.has(path) || /^\/data\/chunks\/\d{3}\.json$/.test(path);
+}
+
+function dataNotFound() {
+  return new Response('not found', {
+    status: 404,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
 export async function onRequest(context) {
   const { request, env, next } = context;
   const method = request.method;
@@ -120,6 +142,29 @@ export async function onRequest(context) {
 
   // Normalise trailing slash (except root).
   if (path.length > 1) path = path.replace(/\/+$/, '');
+
+  // Raw catalogue files contain real download links.  Keep the old paths for
+  // the translated fallback but only expose the sanitized metadata that it
+  // actually needs; every download URL must be obtained via the claim API.
+  if (path === '/data' || path.startsWith('/data/')) {
+    if (!isPublicDataPath(path)) return dataNotFound();
+    let r = null;
+    try {
+      r =
+        env && env.ASSETS && typeof env.ASSETS.fetch === 'function'
+          ? await env.ASSETS.fetch(new Request(origin + path))
+          : await fetch(origin + path);
+    } catch (_) {}
+    if (!r || !r.ok) return dataNotFound();
+    const headers = new Headers(r.headers);
+    headers.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    if (method === 'HEAD') {
+      headers.delete('Content-Length');
+      return new Response(null, { status: r.status, headers });
+    }
+    return new Response(r.body, { status: r.status, headers });
+  }
 
   // The original serves the bare SPA shell (no SSR payload) for /index.html.
   if (path === '/index.html' || path === '/index.htm') {

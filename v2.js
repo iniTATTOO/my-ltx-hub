@@ -24,6 +24,10 @@
     if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
     return String(n);
   }
+  function itemHasLink(it) {
+    return !!(it && (it.hasLink || it.linkId || (Array.isArray(it.resources) && it.resources.length) || String(it.link || '').trim()));
+  }
+  window.v2hasLink = itemHasLink;
   function cardHtml(it) {
     var cover = it.cover || '';
     var title = it.title_zh || it.title || it.code || '';
@@ -81,11 +85,12 @@
       '<button data-v-3de91808="" class="tool dismiss-btn" type="button" title="不感兴趣" aria-label="对 ' + code + ' 不感兴趣" onclick="v2cardDismiss(event,this)">' + iconSvg('ban', 15) + '</button>' +
       '</div>';
     var link = it.link || '';
+    var hasLink = itemHasLink(it);
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
     var sz = sizeStr(it.size);
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
     var act;
-    if (link) {
+    if (hasLink) {
       var label = '复制 ' + lt + (sz ? ' · ' + sz : '');
       act = '<button class="v2btn cbtn" type="button" onclick="copyLink(this,event)">✎ ' + esc(label) + '</button>' +
         '<button class="v2btn abtn" type="button" onclick="addDl(this,event)">＋ 添加到下载</button>';
@@ -93,7 +98,7 @@
       act = '<span class="ssr-act-ph">暂无链接</span>';
     }
     return '<article data-v-3de91808="" data-v-8a2a0759="" class="card clickable ssr-card v2card" data-code="' + code + '" data-pending="' + (it.pending ? 1 : 0) +
-      '" data-added="' + added + '" data-search="' + esc(search) + '" data-link="' + esc(link) +
+      '" data-added="' + added + '" data-search="' + esc(search) + '" data-haslink="' + (hasLink ? 1 : 0) +
       '" data-lt="' + esc(lt) + '" data-title="' + esc(title) + '" data-orig="' + esc(it.title || '') + '" data-zh="' + esc(it.title_zh || title) + '" data-actors="' + esc(actorsTxt) + '" data-cover="' + esc(cover) + '" data-shot="' + esc(it.shot || '') +
       '" data-score="' + (Number(it.score) || 0) + '" data-votes="' + (Number(it.votes) || 0) + '" data-date="' + esc(it.date || '') +
       '" data-size="' + (Number(it.size) || 0) + '" data-comments="' + commentsN + '" data-sub="' + (it.subtitle ? 1 : 0) + '">' +
@@ -1141,6 +1146,98 @@
     };
   }
   window.v2readDownload = readDownload;
+  function itemHasLink(it) {
+    return window.v2hasLink ? window.v2hasLink(it) : !!(it && (it.hasLink || it.linkId || (Array.isArray(it.resources) && it.resources.length) || String(it.link || '').trim()));
+  }
+  function claimError(data, status) {
+    if (status === 429 || (data && data.reason) === 'dailyQuotaExceeded') return '今日下载额度已用完';
+    if (data && data.error) return String(data.error);
+    return status ? '领取失败（HTTP ' + status + '）' : '网络异常，请稍后重试';
+  }
+  function claimItems(reqItems) {
+    var queue = (reqItems || []).filter(Boolean);
+    return new Promise(function (resolve) {
+      if (!queue.length) { resolve({ ok: false, status: 0, rows: [], error: '没有可领取的作品' }); return; }
+      var rows = [], i = 0, status = 0, error = '', quota = null;
+      function step() {
+        var chunk = queue.slice(i, i + 200);
+        if (!chunk.length) {
+          resolve({ ok: rows.length > 0, status: status, rows: rows, error: error || (rows.length ? '' : '没有可用链接'), quota: quota });
+          return;
+        }
+        fetch('/api/legacy/resources/claim', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: chunk })
+        }).then(function (r) {
+          status = r.status;
+          return r.text().then(function (t) {
+            var j = {};
+            try { j = JSON.parse(t) || {}; } catch (e) { j = {}; }
+            return { status: r.status, data: j };
+          });
+        }).then(function (x) {
+          var j = x.data || {};
+          if (Array.isArray(j.results)) {
+            for (var k = 0; k < j.results.length; k++) if (j.results[k] && j.results[k].link) rows.push(j.results[k]);
+          }
+          if (j.quota) quota = j.quota;
+          if (x.status >= 400 || j.error || j.reason) {
+            if (!error) error = claimError(j, x.status);
+          }
+          i += chunk.length;
+          if (x.status >= 400) {
+            resolve({ ok: rows.length > 0, status: x.status, rows: rows, error: error, quota: quota });
+            return;
+          }
+          step();
+        }).catch(function () {
+          resolve({ ok: rows.length > 0, status: status, rows: rows, error: error || '领取失败，请稍后重试', quota: quota });
+        });
+      }
+      step();
+    });
+  }
+  window.v2claimItems = claimItems;
+  function claimOne(it, rid) {
+    var code = String((it && it.code) || '').toUpperCase();
+    var wantRid = rid == null ? '' : String(rid);
+    if (!code) return Promise.resolve({ ok: false, error: '没有找到该作品' });
+    var req = { code: code };
+    if (wantRid) req.resourceId = wantRid;
+    return claimItems([req]).then(function (res) {
+      var all = res.rows || [], row = null;
+      for (var i = 0; i < all.length; i++) {
+        var x = all[i];
+        if (!x || !x.link || String(x.code || '').toUpperCase() !== code) continue;
+        if (wantRid) { if (String(x.resourceId == null ? '' : x.resourceId) === wantRid) { row = x; break; } }
+        else { row = x; break; }
+      }
+      if (!row) return { ok: false, code: code, error: res.error || '没有可用链接', status: res.status };
+      return { ok: true, code: code, link: row.link, resourceId: row.resourceId == null ? '' : row.resourceId, result: res };
+    });
+  }
+  window.v2claimOne = claimOne;
+  function resourceRows(it) {
+    var out = [];
+    if (it && Array.isArray(it.resources)) {
+      it.resources.forEach(function (r) {
+        if (!r) return;
+        out.push({ resourceId: r.id == null ? '' : String(r.id), name: r.name || ((it.code || '') + ' 资源'), size: Number(r.size) || 0, type: r.type || '链接', pending: !!r.pending });
+      });
+    }
+    return out;
+  }
+  function primaryRow(it) {
+    return { resourceId: '', name: (it && it.linkName) || ((it && it.code || '') + ' 主资源'), size: Number(it && it.size) || 0, type: (it && it.linkType) || '链接' };
+  }
+  function addPreflight(s) {
+    var version = userscriptVersion();
+    if (s.method === 'mark' || (s.method === '115' && version === 0)) return '';
+    if (version === 0) return '未检测到油猴脚本，请先在下载设置里安装/更新';
+    if (s.method === 'cd2' && version < 5) return 'CloudDrive2 需要更新到最新版油猴脚本';
+    return '';
+  }
   function targetFor(method, s) {
     if (method === 'mark') return { type: 'mark' };
     if (method === '115') return { type: '115', dir: String(s.dir115 || '').trim() };
@@ -1225,25 +1322,6 @@
       if (window.v2syncFav) window.v2syncFav();
     } catch (e) {}
   }
-  function primaryLink(it) {
-    var arr = (it.links && it.links.length) ? it.links : (it.link ? [it.link] : []);
-    for (var i = 0; i < arr.length; i++) {
-      var v = arr[i];
-      if (typeof v === 'string' && v.trim()) return v.trim();
-      if (v && typeof v === 'object') { var u = v.url || v.link || ''; if (u && String(u).trim()) return String(u).trim(); }
-    }
-    return '';
-  }
-  function allLinks(it) {
-    var arr = (it.links && it.links.length) ? it.links : (it.link ? [it.link] : []);
-    var out = [];
-    for (var i = 0; i < arr.length; i++) {
-      var v = arr[i];
-      if (typeof v === 'string' && v.trim()) out.push(v.trim());
-      else if (v && typeof v === 'object') { var u = v.url || v.link || ''; if (u && String(u).trim()) out.push(String(u).trim()); }
-    }
-    return out;
-  }
   function subtitleFor(it, s, method) {
     if (!s.downloadSubtitle || ['115', 'aria2', 'cd2'].indexOf(method) < 0) return null;
     var u = String(it.subtitle || '').trim();
@@ -1261,13 +1339,11 @@
   window.v2markItems = markItems;
   function pickResource(it, cb) {
     var old = document.getElementById('v2pickWrap'); if (old) old.remove();
-    var links = allLinks(it);
-    var rows = links.map(function (u, i) {
-      var name = ''; var mm = /[?&]dn=([^&]+)/i.exec(u); if (mm) { try { name = decodeURIComponent(mm[1].replace(/\+/g, ' ')); } catch (e) {} }
-      if (!name && u.indexOf('ed2k://') === 0) name = u.split('|')[2] || '';
-      if (!name) name = '资源 ' + (i + 1);
-      var size = ''; if (u.indexOf('ed2k://') === 0) { var p = u.split('|'); var sz = Number(p[3]) || 0; if (sz > 0) size = window.v2sizeStr ? window.v2sizeStr(sz) : (sz >= 1073741824 ? (sz / 1073741824).toFixed(1) + 'G' : Math.round(sz / 1048576) + 'M'); }
-      return '<button class="v2pick-item" type="button" data-idx="' + i + '"><span class="v2pick-name">' + es(name) + '</span>' + (size ? '<span class="v2pick-size">' + es(size) + '</span>' : '') + '</button>';
+    var list = resourceRows(it);
+    if (!list.length) { if (window.toast) toast('这个作品暂无其他可用资源'); return; }
+    var rows = list.map(function (r, i) {
+      var size = r.size ? (window.v2sizeStr ? window.v2sizeStr(r.size) : (r.size >= 1073741824 ? (r.size / 1073741824).toFixed(1) + 'G' : Math.round(r.size / 1048576) + 'M')) : '';
+      return '<button class="v2pick-item" type="button" data-idx="' + i + '"><span class="v2pick-name">' + es(r.name) + '</span>' + (size ? '<span class="v2pick-size">' + es(size) + '</span>' : '') + '</button>';
     }).join('');
     var wrap = document.createElement('div');
     wrap.id = 'v2pickWrap'; wrap.className = 'v2dl-overlay';
@@ -1276,7 +1352,7 @@
     wrap.addEventListener('click', function (e) {
       if (e.target === wrap || (e.target.closest && e.target.closest('.v2dl-x'))) { wrap.remove(); return; }
       var b = e.target.closest && e.target.closest('.v2pick-item');
-      if (b) { var idx = Number(b.dataset.idx) || 0; wrap.remove(); cb(links[idx]); }
+      if (b) { var idx = Number(b.dataset.idx) || 0; wrap.remove(); cb(list[idx]); }
     });
     document.body.appendChild(wrap);
   }
@@ -1327,58 +1403,132 @@
       }
     });
   }
+  function doAddRow(it, row, btn) {
+    var s = readDownload();
+    if (!s.chosen) {
+      if (window.v2openDlGuide) window.v2openDlGuide();
+      else if (window.toast) toast('未设置下载方式，请先在下载设置里选择一种方式并设为默认');
+      return;
+    }
+    if (s.method === 'mark') {
+      markItems([it]);
+      if (window.toast) toast('已标记 ' + it.code + ' 为已下载');
+      return;
+    }
+    if (!itemHasLink(it)) { if (window.toast) toast('这个作品暂无链接'); return; }
+    var pre = addPreflight(s);
+    if (pre) { if (window.toast) toast(pre); return; }
+    if (btn && btn.dataset.busy === '1') return;
+    var old = btn ? btn.textContent : '';
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = '领取中…'; }
+    claimOne(it, row ? row.resourceId : '').then(function (res) {
+      if (btn) { btn.disabled = false; delete btn.dataset.busy; btn.textContent = old || '＋ 添加到下载'; }
+      if (!res.ok) { if (window.toast) toast(res.error || '领取失败，请稍后重试'); return; }
+      doAddItem(it, res.link, btn);
+    });
+  }
+  function requestAdd(it, btn) {
+    if (!it) { if (window.toast) toast('没有找到该作品'); return; }
+    if (!itemHasLink(it)) { if (window.toast) toast('这个作品暂无链接'); return; }
+    var s = readDownload();
+    if (!s.chosen) {
+      if (window.v2openDlGuide) window.v2openDlGuide();
+      else if (window.toast) toast('未设置下载方式，请先在下载设置里选择一种方式并设为默认');
+      return;
+    }
+    if (s.method === 'mark') {
+      markItems([it]);
+      if (window.toast) toast('已标记 ' + it.code + ' 为已下载');
+      return;
+    }
+    var pre = addPreflight(s);
+    if (pre) { if (window.toast) toast(pre); return; }
+    var rows = resourceRows(it);
+    if (rows.length > 1 && s.askResourceOnDownload) {
+      pickResource(it, function (row) { doAddRow(it, row, btn); });
+    } else {
+      doAddRow(it, null, btn);
+    }
+  }
   window.addDl = function (btn, ev) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var card = btn && btn.closest ? btn.closest('.v2card') : null;
     if (!card) return;
-    var code = card.dataset.code;
-    var it = window.v2findItem(code);
-    if (!it) {
-      var lk = card.dataset.link || '';
-      it = { code: code, title: card.dataset.title || code, link: lk, links: lk ? [lk] : [], subtitle: '', cover: card.dataset.cover || '', size: Number(card.dataset.size) || 0 };
-    }
-    var links = allLinks(it);
-    if (!links.length) { if (window.toast) toast('这个作品暂无链接'); return; }
-    var s = readDownload();
-    if (links.length > 1 && s.askResourceOnDownload) {
-      pickResource(it, function (link) { doAddItem(it, link, btn); });
-    } else {
-      doAddItem(it, links[0], btn);
-    }
+    var it = window.v2findItem ? window.v2findItem(card.dataset.code) : null;
+    if (!it) { if (window.toast) toast('数据加载中，请稍候'); return; }
+    requestAdd(it, btn);
+  };
+  window.copyLink = function (btn, ev) {
+    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+    var card = btn && btn.closest ? btn.closest('.v2card') : null;
+    if (!card) return;
+    var code = card.dataset.code || '';
+    var it = window.v2findItem ? window.v2findItem(code) : null;
+    if (!it) { if (window.toast) toast('数据加载中，请稍候'); return; }
+    if (!itemHasLink(it)) { if (window.toast) toast('这个作品暂无链接'); return; }
+    if (btn.dataset.busy === '1') return;
+    var old = btn.textContent;
+    btn.dataset.busy = '1'; btn.disabled = true; btn.textContent = '领取中…';
+    claimOne(it, '').then(function (res) {
+      btn.disabled = false; delete btn.dataset.busy; btn.textContent = old;
+      if (!res.ok) { if (window.toast) toast(res.error || '领取失败，请稍后重试'); return; }
+      var link = res.link;
+      try {
+        var __p = window.v2readPrefs ? window.v2readPrefs() : {};
+        if (__p.shortEd2k && (it.linkType || card.dataset.lt) === 'ed2k' && link.indexOf('ed2k://|file|') === 0) {
+          var __a = link.split('|'); var __nm = __a[2] || ''; var __m = __nm.match(/\.[A-Za-z0-9]{2,5}$/); __a[2] = code + (__m ? __m[0] : ''); link = __a.join('|');
+        }
+      } catch (e) {}
+      copyText(link).then(function () {
+        if (window.toast) toast('已复制 ' + code + ' 的' + (it.linkType || card.dataset.lt || '') + '链接');
+      });
+    });
   };
   window.v2batchAdd = function (items) {
     items = (items || []).filter(Boolean);
-    var usable = items.filter(function (it) { return primaryLink(it); });
+    var usable = items.filter(itemHasLink);
     if (!usable.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
     var s = readDownload();
     if (!s.chosen) { window.v2openDlGuide(); return; }
     var method = s.method || '115';
     if (method === 'mark') { var mc = markItems(usable); if (window.toast) toast('已标记 ' + mc + ' 部为已下载'); return; }
-    var urls = usable.map(primaryLink);
+    var pre = addPreflight(s);
+    if (pre) { if (window.toast) toast(pre); return; }
     var version = userscriptVersion();
-    if (version === 0) {
-      if (method === '115') {
-        copyText(urls.join('\n'));
-        try { window.open('https://115.com/?tab=offline&mode=wangpan', '_blank', 'noopener'); } catch (e) {}
-        if (window.toast) toast('未检测到油猴脚本，已复制 ' + urls.length + ' 个链接并打开 115 云下载');
+    if (window.toast) toast('正在领取 ' + usable.length + ' 部资源…');
+    claimItems(usable.map(function (it) { return { code: it.code }; })).then(function (res) {
+      var byCode = {};
+      (res.rows || []).forEach(function (row) {
+        if (row && row.link) byCode[String(row.code || '').toUpperCase()] = row;
+      });
+      var got = usable.filter(function (it) { return byCode[String(it.code || '').toUpperCase()]; });
+      if (!got.length) { if (window.toast) toast(res.error || '没有可用链接'); return; }
+      var missingN = usable.length - got.length;
+      var partial = missingN ? ('；' + (missingN + ' 部未领取' + (res.error ? '：' + res.error : ''))) : '';
+      var urls = got.map(function (it) { return byCode[String(it.code || '').toUpperCase()].link; });
+      if (version === 0) {
+        if (method === '115') {
+          copyText(urls.join('\n'));
+          try { window.open('https://115.com/?tab=offline&mode=wangpan', '_blank', 'noopener'); } catch (e) {}
+          if (window.toast) toast('未检测到油猴脚本，已复制 ' + urls.length + ' 个链接并打开 115 云下载' + partial);
+          return;
+        }
+        if (window.toast) toast('未检测到油猴脚本，请先在下载设置里安装/更新');
         return;
       }
-      if (window.toast) toast('未检测到油猴脚本，请先在下载设置里安装/更新');
-      return;
-    }
-    if (method === 'cd2' && version < 5) { if (window.toast) toast('CloudDrive2 需要更新到最新版油猴脚本'); return; }
-    if (window.toast) toast('正在添加 ' + usable.length + ' 部到下载…');
-    window.v2sendUserRequest('ltx115:add', { urls: urls, target: targetFor(method, s), subtitle: null }, 32000).then(function (res) {
-      if (res && res.ok) {
-        usable.forEach(function (it) { historyAdd(it, method, true, res.msg || ''); });
-        removeFavs(usable);
-        if (window.toast) toast('已添加 ' + usable.length + ' 部' + (res.msg ? ('（' + res.msg + '）') : ''));
-        if (window.__v2apply && (window.v2readPrefs && window.v2readPrefs().hideDownloaded)) window.__v2apply();
-      } else {
-        var msg = (res && res.msg) || '未知错误';
-        usable.forEach(function (it) { historyAdd(it, method, false, msg); });
-        if (window.toast) toast('批量添加失败：' + msg);
-      }
+      if (window.toast) toast('正在添加 ' + got.length + ' 部到下载…');
+      window.v2sendUserRequest('ltx115:add', { urls: urls, target: targetFor(method, s), subtitle: null }, 32000).then(function (r) {
+        if (r && r.ok) {
+          got.forEach(function (it) { historyAdd(it, method, true, r.msg || ''); });
+          removeFavs(got);
+          if (window.toast) toast('已添加 ' + got.length + ' 部' + (r.msg ? ('（' + r.msg + '）') : '') + partial);
+          if (window.__v2apply && (window.v2readPrefs && window.v2readPrefs().hideDownloaded)) window.__v2apply();
+        } else {
+          var msg = (r && r.msg) || '未知错误';
+          got.forEach(function (it) { historyAdd(it, method, false, msg); });
+          if (window.toast) toast('批量添加失败：' + msg + partial);
+        }
+      });
     });
   };
 
@@ -1389,16 +1539,8 @@
   window.v2addByCode = function (code, btn, ev) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var it = window.v2findItem ? window.v2findItem(code) : null;
-    if (!it) { if (window.toast) toast('没有找到该作品'); return; }
-    var links = allLinks(it);
-    if (!links.length) { if (window.toast) toast('这个作品暂无链接'); return; }
-    var s = readDownload();
-    if (!s.chosen) { window.v2openDlGuide(); return; }
-    if (links.length > 1 && s.askResourceOnDownload) {
-      pickResource(it, function (link) { doAddItem(it, link, btn); });
-    } else {
-      doAddItem(it, links[0], btn);
-    }
+    if (!it) { if (window.toast) toast(window.__v2ready ? '没有找到该作品' : '数据加载中，请稍候'); return; }
+    requestAdd(it, btn);
   };
 
   // Styles (kept from previous dialog, extended with restored options / selection UI is separate).
@@ -1716,7 +1858,7 @@
     var n = S.codes.size;
     var cnt = document.getElementById('v2selCount'); if (cnt) cnt.textContent = String(n);
     var items = selectedItems();
-    var withLinks = items.filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    var withLinks = items.filter(itemHasLink);
     var favs = favSet();
     var allFav = n > 0 && items.every(function (it) { return favs.has(it.code); });
     var want = document.getElementById('v2selWantBtn');
@@ -1769,23 +1911,19 @@
   };
   window.v2selClear = function () { S.codes.clear(); S.anchor = null; sync(); };
   window.v2selCopy = function () {
-    var items = selectedItems().filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    var items = selectedItems().filter(itemHasLink);
     if (!items.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
-    var urls = items.map(function (it) {
-      if ((it.link || '').trim()) return it.link.trim();
-      var arr = it.links || [];
-      for (var i = 0; i < arr.length; i++) {
-        var v = arr[i];
-        if (typeof v === 'string' && v.trim()) return v.trim();
-        if (v && typeof v === 'object' && (v.url || v.link)) return String(v.url || v.link).trim();
-      }
-      return '';
-    }).filter(Boolean);
-    if (!urls.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
-    window.v2copyText(urls.join('\n')).then(function () { if (window.toast) toast('已复制 ' + urls.length + ' 个链接'); });
+    if (!window.v2claimItems) { if (window.toast) toast('下载功能还在加载中，请稍候'); return; }
+    if (window.toast) toast('正在领取 ' + items.length + ' 个链接…');
+    window.v2claimItems(items.map(function (it) { return { code: it.code }; })).then(function (res) {
+      var urls = (res.rows || []).map(function (row) { return row && row.link; }).filter(Boolean);
+      if (!urls.length) { if (window.toast) toast(res.error || '所选作品暂无可用链接'); return; }
+      var partial = (res.error && urls.length < items.length) ? ('（' + urls.length + ' 个，' + res.error + '）') : '';
+      window.v2copyText(urls.join('\n')).then(function () { if (window.toast) toast('已复制 ' + urls.length + ' 个链接' + partial); });
+    });
   };
   window.v2selDownload = function () {
-    var items = selectedItems().filter(function (it) { return (it.link || '').trim() || (it.links && it.links.length); });
+    var items = selectedItems().filter(itemHasLink);
     if (!items.length) { if (window.toast) toast('所选作品暂无可用链接'); return; }
     window.v2batchAdd(items);
   };
@@ -1897,7 +2035,7 @@
       if (it.comments != null || it.lists != null || it.people != null) rows += '<div><span class="k">互动</span>' + (it.comments != null ? '评论 ' + it.comments : '') + (it.lists != null ? ' · 片单 ' + it.lists : '') + (it.people != null ? ' · 想看 ' + it.people : '') + '</div>';
       var links = it.url ? '<a class="v2dt-link" target="_blank" rel="noopener" href="' + esc(it.url) + '">JavDB 原页 ↗</a>' : '';
       var acts = '';
-      if (it.link) {
+      if (itemHasLink(it)) {
         acts += '<button class="v2dl-btn primary" type="button" onclick="v2detailCardAction(\'copy\')">复制 ' + esc(it.linkType || '链接') + '</button>' +
           '<button class="v2dl-btn" type="button" onclick="v2detailCardAction(\'add\')">＋ 添加到下载</button>';
       }

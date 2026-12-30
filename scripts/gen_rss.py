@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 data/movies.json 生成 rss.xml（最新磁力作品）。
+"""从 data/movies.json 生成 rss.xml（最新入库作品）。
 
-RSS 条目的 <link> 和 <enclosure> 直接使用 magnet URI，供 qBittorrent 的
-RSS 订阅和「RSS 下载器」自动下载规则使用。
+RSS 只输出作品页链接与公开元数据，不包含真实下载链接；下载链接继续由
+站内按账号/IP 的每日额度领取，避免 RSS 变成绕过额度的全量直链出口。
 只依赖 Python 标准库，不访问网络。
 
 用法:
@@ -48,14 +48,6 @@ def rfc822(ms, default=""):
         return default
 
 
-def parse_dn(link):
-    try:
-        values = urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("dn") or []
-        return values[0].strip() if values else ""
-    except Exception:
-        return ""
-
-
 def day_of(ms):
     try:
         return datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
@@ -68,16 +60,16 @@ def main():
         data = json.load(f)
 
     items = data.get("items") or []
-    magnets = [
+    latest = [
         it
         for it in items
-        if isinstance(it.get("link"), str) and it["link"].startswith("magnet:?")
+        if isinstance(it.get("link"), str) and it["link"].strip() and str(it.get("code") or "")
     ]
-    magnets.sort(
+    latest.sort(
         key=lambda it: (it.get("added_at") or 0, str(it.get("code") or "")),
         reverse=True,
     )
-    magnets = magnets[: get_limit()]
+    latest = latest[: get_limit()]
 
     updated_at = data.get("updated_at") or ""
     try:
@@ -92,19 +84,20 @@ def main():
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
         "  <channel>",
-        f"    <title>{esc(SITE_NAME + ' · 最新磁力')}</title>",
+        f"    <title>{esc(SITE_NAME + ' · 最新入库')}</title>",
         f"    <link>{esc(SITE)}</link>",
-        "    <description>msinc-ltx-hub 最新入库的磁力（magnet）作品，供 qBittorrent RSS 订阅与自动下载。</description>",
+        "    <description>msinc-ltx-hub 最新入库作品；仅含作品页链接与公开元数据，下载请前往站内按额度领取。</description>",
         "    <language>zh-CN</language>",
         f"    <lastBuildDate>{esc(build_date)}</lastBuildDate>",
         "    <ttl>30</ttl>",
         f'    <atom:link href="{esc(SITE + "rss.xml")}" rel="self" type="application/rss+xml" />',
     ]
 
-    for it in magnets:
+    for it in latest:
         code = str(it.get("code") or "")
-        link = str(it.get("link") or "")
-        title = parse_dn(link) or ("[%s] %s" % (code, it.get("title_zh") or it.get("title") or "")).strip()
+        page_url = SITE + "movie/" + urllib.parse.quote(code, safe="")
+        item_title = str(it.get("title_zh") or it.get("title") or "").strip()
+        title = "[%s] %s" % (code, item_title) if item_title else code
         pub = rfc822(it.get("added_at"), build_date)
         actors = it.get("actors") if isinstance(it.get("actors"), list) else []
         desc_lines = [
@@ -119,16 +112,15 @@ def main():
             desc_lines.append("片商：" + str(it.get("maker")))
         if day_of(it.get("added_at")):
             desc_lines.append("入库：" + day_of(it.get("added_at")))
-        desc_lines.append("站内：" + SITE)
+        desc_lines.append("站内：" + page_url)
 
         lines += [
             "    <item>",
             f"      <title>{esc(title)}</title>",
-            f"      <link>{esc(link)}</link>",
+            f"      <link>{esc(page_url)}</link>",
             f'      <guid isPermaLink="false">ltx-{esc(code)}</guid>',
             f"      <pubDate>{esc(pub)}</pubDate>",
             f"      <description>{esc(chr(10).join(desc_lines))}</description>",
-            f'      <enclosure url="{esc(link)}" type="application/x-bittorrent" length="0" />',
             "    </item>",
         ]
 
@@ -140,7 +132,7 @@ def main():
 
     print(
         "Wrote %s: %d items, %d bytes (data updated_at=%s)"
-        % (OUT_FILE, len(magnets), os.path.getsize(OUT_FILE), updated_at)
+        % (OUT_FILE, len(latest), os.path.getsize(OUT_FILE), updated_at)
     )
 
 

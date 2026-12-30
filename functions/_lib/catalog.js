@@ -264,6 +264,8 @@ function stripSsrItem(item) {
   out.link = '';
   out.linkType = null;
   delete out.hasLink;
+  delete out.links;
+  delete out.pending_links;
   // The original home/actor SSR payload only carries a slim item; resource
   // variants are delivered by the client-side query after hydration.
   delete out.resources;
@@ -278,18 +280,23 @@ function stripSsrItem(item) {
  */
 function stripItemLink(item) {
   if (!item || typeof item !== 'object') return item;
-  const hasResourceLinks = Array.isArray(item.resources) && item.resources.some((r) => r && typeof r === 'object' && 'link' in r);
-  if (!item.link && !hasResourceLinks) return item;
   const out = { ...item, link: '' };
-  if (hasResourceLinks) {
-    out.resources = item.resources.map((r) => {
-      if (!r || typeof r !== 'object' || !('link' in r)) return r;
-      const c = { ...r };
-      delete c.link;
-      return c;
-    });
-  } else if (Array.isArray(item.resources)) {
-    out.resources = item.resources.map((r) => (r && typeof r === 'object' && 'link' in r ? (({ link, ...rest }) => rest)(r) : r));
+  delete out.links;
+  delete out.pending_links;
+  if (Array.isArray(item.resources)) {
+    const available = item.resources
+      .filter((r) => r && typeof r === 'object' && typeof r.link === 'string' && r.link.trim())
+      .map((r) => {
+        const c = { ...r };
+        delete c.link;
+        return c;
+      });
+    // A lone available resource is just the primary file; only expose a
+    // resource picker when at least two real downloads remain.
+    if (available.length > 1) out.resources = available;
+    else delete out.resources;
+  } else {
+    delete out.resources;
   }
   return out;
 }

@@ -4,10 +4,15 @@
 The site frontend loads the manifest and the first chunk to render the first
 screen quickly, then fetches the remaining chunks in the background.
 
+Chunks are public static files (routed through functions/[[path]].js), so they
+must never contain real download URLs.  They keep only metadata plus the
+`hasLink` flag; links are fetched lazily through the claim API.
+
 Run after data/movies.json changes:
     python scripts/gen_chunks.py
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -18,6 +23,36 @@ OUT_DIR = DATA / "chunks"
 MANIFEST = DATA / "movies-manifest.json"
 CHUNK_SIZE = 600
 UNKNOWN_ACTOR = "（未知女优）"
+LINK_MARKER_RE = re.compile(r"(?i)(ed2k://|magnet:\?)")
+
+
+def public_resource(res):
+    """Return a resource without its private URL, or None if unclaimable."""
+    if not isinstance(res, dict) or not str(res.get("link") or "").strip():
+        return None
+    return {k: v for k, v in res.items() if k != "link"}
+
+
+def public_item(item):
+    """Strip every download URL while preserving claim-related metadata."""
+    out = {k: v for k, v in item.items() if k not in ("link", "links", "pending_links")}
+    out["link"] = ""
+    resources = item.get("resources")
+    if isinstance(resources, list):
+        available = [r for r in (public_resource(x) for x in resources) if r]
+        if len(available) > 1:
+            out["resources"] = available
+        else:
+            out.pop("resources", None)
+    else:
+        out.pop("resources", None)
+    return out
+
+
+def assert_no_link_markers(obj, label):
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    if LINK_MARKER_RE.search(text):
+        raise SystemExit(f"refusing to publish {label}: raw download URL detected")
 
 
 def build_manifest(data, items):
@@ -67,15 +102,18 @@ def main():
     data = json.loads(SRC.read_text(encoding="utf-8-sig"))
     items = data.get("items") or []
     manifest = build_manifest(data, items)
+    public_items = [public_item(it) for it in items]
+    assert_no_link_markers(manifest, "movie manifest")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     for old in OUT_DIR.glob("*.json"):
         old.unlink()
 
     chunks = []
-    for i in range(0, len(items), CHUNK_SIZE):
-        part = items[i : i + CHUNK_SIZE]
+    for i in range(0, len(public_items), CHUNK_SIZE):
+        part = public_items[i : i + CHUNK_SIZE]
         name = f"{i // CHUNK_SIZE:03d}.json"
+        assert_no_link_markers(part, f"chunk {name}")
         (OUT_DIR / name).write_text(
             json.dumps({"items": part}, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",

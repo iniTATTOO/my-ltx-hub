@@ -128,6 +128,110 @@ function gateBlocked(env) {
   );
 }
 
+// Claim is used by both the original encrypted API and the plain v2 fallback.
+// A resource row is an independent download; never fall back to the primary
+// file when an explicit secondary resourceId is missing, otherwise a claim
+// returns the wrong file and still burns the daily quota.
+export async function claimResources(request, env, body) {
+  let catalog = null;
+  try {
+    catalog = await loadCatalog(env, request);
+  } catch (_) {}
+  const KV = env && env.LTX_KV;
+  const items = Array.isArray(body && body.items) ? body.items : [];
+  const claimAuth = await authUser(request, env);
+  const claimUser = claimAuth ? claimAuth.user : null;
+  const qstate = await readQuotaState(request, env, claimUser);
+  const claimed = qstate.codes.slice();
+  const claimedSet = new Set(claimed);
+  const results = [];
+  const newlyClaimed = [];
+  let requestedNew = 0;
+  let exceeded = false;
+
+  for (const reqItem of items.slice(0, 200)) {
+    const code = str(reqItem && reqItem.code, 64).toUpperCase();
+    const rid =
+      reqItem && reqItem.resourceId != null && reqItem.resourceId !== ''
+        ? String(reqItem.resourceId)
+        : '';
+    if (!code || !catalog) continue;
+    const p = findItem(catalog, code);
+    if (!p) continue;
+    const rawItem = p.item;
+    const resources = Array.isArray(rawItem.resources)
+      ? rawItem.resources.filter((r) => r && typeof r === 'object')
+      : [];
+    let link = '';
+    let outRid = null;
+
+    if (resources.length) {
+      if (rid) {
+        const r = resources.find((x) => String(x.id) === rid) || null;
+        if (!r) continue;
+        const isPrimary =
+          String(r.id) === String(rawItem.linkId) ||
+          (!!rawItem.link && !!r.link && String(r.link) === String(rawItem.link));
+        link = isPrimary ? rawItem.link || r.link || '' : r.link || '';
+        if (!link) continue;
+        outRid = r.id != null ? r.id : null;
+      } else {
+        link = rawItem.link || '';
+        if (!link) {
+          const primary =
+            resources.find((x) => String(x.id) === String(rawItem.linkId)) ||
+            resources.find((x) => !!x.link);
+          if (primary) {
+            link = primary.link || '';
+            outRid = primary.id != null ? primary.id : null;
+          }
+        } else {
+          outRid = rawItem.linkId != null ? rawItem.linkId : null;
+        }
+      }
+    } else {
+      link = rawItem.link || '';
+    }
+    if (!link) continue;
+
+    if (!claimedSet.has(code)) {
+      requestedNew += 1;
+      if (qstate.limit !== null && claimed.length >= qstate.limit) {
+        exceeded = true;
+        continue;
+      }
+      claimed.push(code);
+      claimedSet.add(code);
+      newlyClaimed.push(code);
+    }
+    const row = { code, link };
+    if (outRid !== null) row.resourceId = outRid;
+    results.push(row);
+  }
+
+  if (newlyClaimed.length && KV) {
+    try {
+      await kvPut(KV, qstate.key, JSON.stringify(claimed), { expirationTtl: 172800 });
+    } catch (_) {}
+  }
+  const quota = quotaPublic(qstate, claimed.length);
+  if (exceeded) {
+    return {
+      status: 429,
+      data: {
+        error: '今日下载额度已用完',
+        reason: 'dailyQuotaExceeded',
+        quota: Object.assign({}, quota, { requested: requestedNew }),
+        results,
+      },
+    };
+  }
+  const releaseToken = newlyClaimed.length
+    ? await makeReleaseToken(request, qstate.day, newlyClaimed, claimUser)
+    : '';
+  return { status: 200, data: { results, newlyClaimed, releaseToken, quota } };
+}
+
 // ---------------------------------------------------------------------------
 // Encrypted transport
 // ---------------------------------------------------------------------------
@@ -2848,76 +2952,7 @@ async function dispatch(method, url, request, env, body, ctx) {
   }
 
   if (path === '/api/resources/claim' && method === 'POST') {
-    let catalog = null;
-    try {
-      catalog = await loadCatalog(env, request);
-    } catch (_) {}
-    const KV = env && env.LTX_KV;
-    const items = Array.isArray(body && body.items) ? body.items : [];
-    const claimAuth = await authUser(request, env);
-    const claimUser = claimAuth ? claimAuth.user : null;
-    const qstate = await readQuotaState(request, env, claimUser);
-    const claimed = qstate.codes.slice();
-    const claimedSet = new Set(claimed);
-    const results = [];
-    const newlyClaimed = [];
-    let requestedNew = 0;
-    let exceeded = false;
-    for (const reqItem of items.slice(0, 200)) {
-      const code = str(reqItem && reqItem.code, 64).toUpperCase();
-      const rid =
-        reqItem && reqItem.resourceId != null && reqItem.resourceId !== ''
-          ? String(reqItem.resourceId)
-          : '';
-      if (!code || !catalog) continue;
-      const p = findItem(catalog, code);
-      if (!p) continue;
-      const rawItem = p.item;
-      let link = rawItem.link || '';
-      let outRid = null;
-      if (Array.isArray(rawItem.resources) && rawItem.resources.length) {
-        let r = null;
-        if (rid) r = rawItem.resources.find((x) => String(x.id) === rid) || null;
-        if (!r) r = rawItem.resources[0];
-        if (r) {
-          link = r.link || link;
-          outRid = r.id != null ? r.id : null;
-        }
-      }
-      if (!link) continue;
-      if (!claimedSet.has(code)) {
-        requestedNew += 1;
-        if (qstate.limit !== null && claimed.length >= qstate.limit) {
-          exceeded = true;
-          continue;
-        }
-        claimed.push(code);
-        claimedSet.add(code);
-        newlyClaimed.push(code);
-      }
-      const row = { code, link };
-      if (outRid !== null) row.resourceId = outRid;
-      results.push(row);
-    }
-    if (newlyClaimed.length && KV) {
-      try {
-        await KV.put(qstate.key, JSON.stringify(claimed), { expirationTtl: 172800 });
-      } catch (_) {}
-    }
-    const quota = quotaPublic(qstate, claimed.length);
-    if (exceeded) {
-      return {
-        status: 429,
-        data: {
-          error: '今日下载额度已用完',
-          reason: 'dailyQuotaExceeded',
-          quota: Object.assign({}, quota, { requested: requestedNew }),
-          results,
-        },
-      };
-    }
-    const releaseToken = newlyClaimed.length ? await makeReleaseToken(request, qstate.day, newlyClaimed, claimUser) : '';
-    return { status: 200, data: { results, newlyClaimed, releaseToken, quota } };
+    return await claimResources(request, env, body);
   }
 
   if (path.indexOf('/api/v2/') === 0) {

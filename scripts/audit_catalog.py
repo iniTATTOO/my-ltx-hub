@@ -57,7 +57,10 @@ def main() -> int:
     issues = []
     code_owner: dict[str, str] = {}
     fp_owner: dict[tuple, str] = {}
+    all_fp_owner: dict[tuple, str] = {}
     links_seen = 0
+    resource_links = 0
+    resource_missing = 0
 
     def fail(kind: str, code: str, detail: str) -> None:
         issues.append({"kind": kind, "code": code, "detail": detail})
@@ -87,11 +90,42 @@ def main() -> int:
                 fail("duplicate_fingerprint", code, f"same resource as {fp_owner[fp]}")
             else:
                 fp_owner[fp] = code
+            if fp in all_fp_owner and all_fp_owner[fp] != code:
+                fail("duplicate_download_fingerprint", code, f"same resource as {all_fp_owner[fp]}")
+            else:
+                all_fp_owner[fp] = code
             if str(it.get("linkType") or "") != ftype:
                 fail("link_type_mismatch", code, f"linkType={it.get('linkType')!r} link={ftype}")
             for extra in it.get("links") or []:
-                if not fingerprint(extra)[0]:
+                etype, esize, ehash = fingerprint(extra)
+                if not etype:
                     fail("bad_extra_link", code, str(extra)[:100])
+                    continue
+                efp = (etype, esize, ehash)
+                if efp in all_fp_owner and all_fp_owner[efp] != code:
+                    fail("duplicate_extra_fingerprint", code, f"same resource as {all_fp_owner[efp]}")
+                else:
+                    all_fp_owner[efp] = code
+
+            resource_fps = set()
+            for res in it.get("resources") or []:
+                rlink = str((res or {}).get("link") or "").strip()
+                if not rlink:
+                    resource_missing += 1
+                    continue
+                resource_links += 1
+                rtype, rsize, rhash = fingerprint(rlink)
+                if not rtype:
+                    fail("bad_resource_link", code, f"resource {res.get('id')}: {rlink[:100]}")
+                    continue
+                rfp = (rtype, rsize, rhash)
+                resource_fps.add(rfp)
+                if rfp in all_fp_owner and all_fp_owner[rfp] != code:
+                    fail("duplicate_resource_fingerprint", code, f"same resource as {all_fp_owner[rfp]}")
+                else:
+                    all_fp_owner[rfp] = code
+            if it.get("resources") and fp not in resource_fps:
+                fail("primary_not_in_resources", code, "primary link missing from resource metadata")
 
         cover = str(it.get("cover") or "")
         if cover and PLACEHOLDER.search(cover):
@@ -113,6 +147,9 @@ def main() -> int:
         "linked": sum(1 for it in items if str(it.get("link") or "").strip()),
         "unique_codes": len(code_owner),
         "unique_fingerprints": len(fp_owner),
+        "unique_download_fingerprints": len(all_fp_owner),
+        "resource_links": resource_links,
+        "resource_missing": resource_missing,
         "valid_links": links_seen,
         "pending": sum(1 for it in items if it.get("pending")),
         "meta_gaps": gaps,

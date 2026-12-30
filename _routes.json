@@ -8,6 +8,7 @@
     "/playlist",
     "/playlist/*",
     "/robots.txt",
+    "/data/*",
     "/sitemap.xml"
   ],
   "exclude": []

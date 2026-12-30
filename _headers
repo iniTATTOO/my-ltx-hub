@@ -21,7 +21,7 @@
 
 # 数据文件：边缘/浏览器缓存 30 分钟，允许 stale-while-revalidate
 /data/*
-  Cache-Control: public, max-age=1800, stale-while-revalidate=86400
+  Cache-Control: no-store
 
 # RSS 订阅源：边缘缓存 30 分钟
 /rss.xml

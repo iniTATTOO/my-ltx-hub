@@ -145,27 +145,46 @@
     return out;
   }
   function resourceList(it) {
-    var links = allLinks(it);
     var out = [];
-    for (var i = 0; i < links.length; i++) {
-      var u = links[i], name = '', size = 0, type = '链接';
-      if (u.indexOf('ed2k://') === 0) {
-        var p = u.split('|');
-        type = 'ed2k'; name = p[2] || ''; size = num(p[3]);
-      } else if (u.indexOf('magnet:') === 0) {
-        type = 'magnet';
-        var m = u.match(/[?&]dn=([^&]+)/i);
-        if (m) { try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { name = m[1]; } }
-      } else {
-        name = u.split('/').pop().split('?')[0];
-      }
-      out.push({ url: u, name: name || (it.code + ' 资源'), size: size, type: type });
-    }
-    if (!out.length && Array.isArray(it.resources)) {
+    if (it && Array.isArray(it.resources)) {
       it.resources.forEach(function (r) {
         if (!r) return;
-        out.push({ url: '', name: r.name || (it.code + ' 资源'), size: num(r.size), type: r.type || '链接', pending: !!r.pending });
+        out.push({
+          resourceId: r.id || '',
+          url: r.link || '',
+          name: r.name || ((it.code || '') + ' 资源'),
+          size: num(r.size),
+          type: r.type || it.linkType || '链接',
+          pending: !!r.pending
+        });
       });
+    }
+    if (!out.length) {
+      var links = allLinks(it);
+      for (var i = 0; i < links.length; i++) {
+        var u = links[i], name = '', size = 0, type = '链接';
+        if (u.indexOf('ed2k://') === 0) {
+          var p = u.split('|');
+          type = 'ed2k'; name = p[2] || ''; size = num(p[3]);
+        } else if (u.indexOf('magnet:') === 0) {
+          type = 'magnet';
+          var m = u.match(/[?&]dn=([^&]+)/i);
+          if (m) { try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e2) { name = m[1]; } }
+        } else {
+          name = u.split('/').pop().split('?')[0];
+        }
+        out.push({ resourceId: i === 0 ? (it.linkId || '') : '', url: u, name: name || ((it.code || '') + ' 资源'), size: size, type: type });
+      }
+      if (!out.length && it && (it.hasLink || it.linkId || it.link)) {
+        out.push({
+          resourceId: it.linkId || '',
+          url: it.link || '',
+          name: it.linkName || ((it.code || '') + ' 资源'),
+          size: num(it.size),
+          type: it.linkType || '链接',
+          pending: !!it.pending
+        });
+      }
     }
     return out;
   }
@@ -842,8 +861,22 @@
     Array.prototype.forEach.call(root.querySelectorAll('#v2dpPage .res-btn[data-ri]'), function (b) {
       b.addEventListener('click', function () {
         var r = resList[parseInt(b.getAttribute('data-ri'), 10)];
-        if (!r || !r.url) return;
-        if (window.v2copyText) window.v2copyText(r.url).then(function () { toast('已复制资源链接'); });
+        if (!r) return;
+        if (!window.v2claimOne) { toast('下载功能还在加载中，请稍候'); return; }
+        if (b.disabled) return;
+        var original = b.innerHTML;
+        b.disabled = true;
+        b.innerHTML = '领取中…';
+        window.v2claimOne(it, r.resourceId || '').then(function (res) {
+          b.disabled = false;
+          b.innerHTML = original;
+          if (!res.ok) { toast(res.error || '领取失败，请稍后重试'); return; }
+          if (window.v2copyText) window.v2copyText(res.link).then(function () { toast('已复制资源链接'); });
+        }).catch(function () {
+          b.disabled = false;
+          b.innerHTML = original;
+          toast('网络异常，领取失败');
+        });
       });
     });
     var favBtn = document.getElementById('v2dpFav');

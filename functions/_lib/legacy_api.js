@@ -2,6 +2,8 @@
  * Jasna-LTX API —— Cloudflare Pages Functions（同域 /api/*）
  * 数据存 KV 绑定 LTX_KV
  */
+import { claimResources } from './orig_api.js';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
@@ -246,6 +248,12 @@ export async function onRequest(context) {
   try {
     const authRes = await authRoute(path, method, request, env, KV, url);
     if (authRes) return authRes;
+
+    if (path === '/api/legacy/resources/claim' && method === 'POST') {
+      const b = await readJSON(request);
+      const result = await claimResources(request, env, b);
+      return json(result.data, result.status || 200);
+    }
 
     if ((path === '/api/status' || path === '/api/legacy/status') && method === 'GET') {
       const c = await listKeys(KV, 'comment:');
