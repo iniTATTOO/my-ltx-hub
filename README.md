@@ -26,7 +26,7 @@
 | `cf.javfree.me` | 补全长截图 | 探测 `HLIC/<CODE>-demosaic.jpeg`，经 `/api/img` 代理 |
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |
 
-同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；sukebei LTX 补链、公开 JavDB / JavBus 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。JavDB 只匿名访问公开页面，不使用账号 Cookie。每次构建前由 `scripts/audit_catalog.py` 校验硬性规则（全部有链、无重复番号/指纹、无坏题材、无占位封面），审计不通过时工作流不会提交目录。
+同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次（UTC 01:09 / 07:09 / 13:09 / 19:09）；其中 01:09 UTC 这轮排在 liqman 每日快照发布（通常 00:20–00:50 UTC）之后，当天新增能第一时间进入目录。sukebei LTX 补链、公开 JavDB / JavBus 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。JavDB 只匿名访问公开页面，不使用账号 Cookie。每次构建前由 `scripts/audit_catalog.py` 校验硬性规则（全部有链、无重复番号/指纹、无坏题材、无占位封面），审计不通过时工作流不会提交目录。
 
 > 渠道准入核验：`qiucx/my-ltx-hub` 的 133 条新增作品经 sukebei 种子标题核验为普通 JAV（`[Reducing Mosaic]`/`[FHD]`/WEB-DL 等，无 LTX 标识），已拒绝新增；`Keylee1989/avplay-plus` 中 4,260 条 LTX 标记资源与现有目录的番号和 ed2k 指纹完全重复，无新增。无链接或非 LTX 资源一律不入库。
 
@@ -42,6 +42,7 @@
 - `/api/crypto/session`：ECDH P-256 握手；其余带 `X-LTX-Session` / `X-LTX-Request` 的 `/api/*` 请求由 `functions/_lib/orig_api.js` 处理，使用 HKDF-SHA256 → AES-256-GCM 加密响应（`ltx-api-response-v1`）。评论、反馈、投稿等写入 `LTX_KV`。
 - **下载链接协议**：与原站一致，`/api/items*`（query/batch）返回的条目 `link` 恒为空字符串，客户端按 `linkId`/`linkName` 懒加载；真实链接仅通过 `/api/resources/claim` 返回（无链接条目 `hasLink:false`，不会显示复制/下载按钮）。
 - **每日领取额度（按等级）**：与原站客户端表一致，游客（tier 0）每 IP 每日 60 部；登录账号按贡献等级为 Lv.1 120、Lv.2 240、Lv.3 480、Lv.4 960、Lv.5 1920、Lv.6 不限（等级阈值 0/50/200/500/1200/3000 贡献值），领取计数按账号独立。同一作品当天重复领取不重复计数，返回 `quota` / `newlyClaimed` / `releaseToken`；超额返回 429 `dailyQuotaExceeded`。`/api/auth/me` 返回当前 `resourceQuota`（每日 UTC+8 0 点重置）。`releaseToken` 绑定领取者（账号或游客 IP），`/api/resources/release` 校验 5 分钟有效的签名并退还对应番号的当日额度（无效凭证 403 `invalidToken`，参数缺失 400 `invalidRelease`）。
+- **账号等级容量**：与原站客户端表一致，收藏女优 / 拉黑女优 / 期待列表上限分别为 Lv.1 60/60/60、Lv.2 120/120/160、Lv.3 240/240/400、Lv.4 480/480/800、Lv.5 1000/1000/1600、Lv.6 2000/2000/4000。`/api/me/sync` 与 `/api/me/migrate` 对会导致超限的新增操作返回 403 `quotaExceeded`，不落库；删除、更新已有条目和未设上限的集合不受影响。
 - **链接异常反馈**：`/api/feedback`（`reason=bad_link`）记录各链接的异常反馈并按客户端去重（重复 409）；`/api/feedback/link-status?code=<CODE>&client=<ID>` 返回 `counts` 与当前客户端 `reported`；`/api/feedback/link-cancel` 取消反馈。`/api/status`、`/api/health`、`/api/version` 与 `/api/v2/*` 管理接口和原站一样需要 `Authorization: Bearer <ADMIN_TOKEN>`（未建立加密会话返回 428，未配置或凭证错误返回 401）；授权后 `/api/v2/app/version` 与 `/api/version` 返回 `{ok:true,version:"v4.6.0"}`。
 - **片单（`/api/lists*`）**：完整匿名编辑密钥（`editKey`）模型，KV 存储。支持创建、更新、增删作品、删除、点赞；查询 `scope=public|mine|saved`，`mine` 支持 `X-LTX-Edit-Keys` 及登录账号（`authorUid`）两种归属识别，并支持 `code` 探针（`probe`）。公开片单同步合并进 `/playlist` SSR。
 - **账号与云同步（`/api/auth/*`、`/api/me/*`）**：KV 用户记录 + HMAC 签名 HttpOnly Cookie（`ltx_u`）+ 服务端会话表（`usess:<uid>:<sid>`），PBKDF2-SHA256 密码哈希。支持注册、登录、登出、签到（+2 贡献值，连续 7/30 天加成）、昵称、修改密码、重置密码、会话吊销、恢复码（26 位，`sync-code/rotate`、`recover`）、绑定邮箱、`/api/auth/me`。云同步按 `kind+key` 存储带游标（`cursor`）的增量集合，支持 `/api/me/state?since=N`、`/api/me/sync`（含冲突时回传服务端权威行）与 `/api/me/migrate`（`merge`/`replace` 全量迁移）。注册/绑定邮箱按原前端域名白名单校验（禁用 `+` 别名）。
@@ -125,7 +126,7 @@ jasna-ltx/
 ### 第三步：享受全自动同步
 
 - 从此之后，**你完全不需要任何手动操作**！
-- 位于 `.github/workflows/sync.yml` 的 GitHub 定时机器人会在云端每 6 小时自动运行 `sync.js`。
+- 位于 `.github/workflows/sync.yml` 的 GitHub 定时机器人会在云端每 6 小时运行数据同步、目录构建和质量审计脚本。
 - 一旦检测到有新片发布，机器人会自动更新数据并提交到你的 GitHub。
 - Cloudflare 会在 10 秒内自动检测到 GitHub 变动，完成新资源的自动上线发布！
 
