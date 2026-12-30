@@ -40,8 +40,9 @@
 - `/movie/<CODE>`：详情页 SSR（不存在返回 404）；
 - `/playlist`：片单广场 SSR；`/sitemap.xml` 动态站点地图；`/robots.txt`。
 - `/api/crypto/session`：ECDH P-256 握手；其余带 `X-LTX-Session` / `X-LTX-Request` 的 `/api/*` 请求由 `functions/_lib/orig_api.js` 处理，使用 HKDF-SHA256 → AES-256-GCM 加密响应（`ltx-api-response-v1`）。评论、反馈、投稿等写入 `LTX_KV`。
-- **下载链接协议**：与原站一致，`/api/items*`（query/batch）返回的条目 `link` 恒为空字符串，客户端按 `linkId`/`linkName` 懒加载；真实链接仅通过 `/api/resources/claim` 返回（无链接条目 `hasLink:false`，不会显示复制/下载按钮）。
+- **下载链接协议**：与原站一致，`/api/items*`（query/batch）返回的条目 `link` 恒为空字符串，客户端按 `linkId`/`linkName` 懒加载；真实链接仅通过 `/api/resources/claim` 返回（无链接条目 `hasLink:false`，不会显示复制/下载按钮）。公开的 `/data/*` 只允许白名单文件：`movies-manifest.json`、`code-index.json`、`dmm-cover-map.json`、`jb-cover-map.json` 和脱敏后的 `chunks/NNN.json`，其它文件（含 `movies.json`、`catalog.json`、缓存和分片 manifest）返回 404；分片移除了 `link`、`links`、`pending_links` 与 `resources[].link`，多资源只保留可领取资源的公开元数据。
 - **每日领取额度（按等级）**：与原站客户端表一致，游客（tier 0）每 IP 每日 60 部；登录账号按贡献等级为 Lv.1 120、Lv.2 240、Lv.3 480、Lv.4 960、Lv.5 1920、Lv.6 不限（等级阈值 0/50/200/500/1200/3000 贡献值），领取计数按账号独立。同一作品当天重复领取不重复计数，返回 `quota` / `newlyClaimed` / `releaseToken`；超额返回 429 `dailyQuotaExceeded`。`/api/auth/me` 返回当前 `resourceQuota`（每日 UTC+8 0 点重置）。`releaseToken` 绑定领取者（账号或游客 IP），`/api/resources/release` 校验 5 分钟有效的签名并退还对应番号的当日额度（无效凭证 403 `invalidToken`，参数缺失 400 `invalidRelease`）。
+- **多资源与 v2 按需领取**：`/api/resources/claim` 的 `items[].resourceId` 现在精确选择对应资源——多资源作品只返回指定资源，未知或缺少链接的 `resourceId` 直接跳过，不会回退到主链接；同一番号每日仍只计一次额度。翻译/备用页 v2 与 `/movie/<CODE>` 详情页改用同源明文 `POST /api/legacy/resources/claim`：复制链接、单条添加下载、批量添加及从番号添加前都会先领取，再执行复制/下载；该接口复用原站 `ltx_u` 账号会话和 IP/账号额度（v2 旧登录 cookie 不视为原站账号，只按客户端 IP 计入游客额度）。原站加密 `/api/resources/claim` 及其 428 会话校验保持不变。
 - **账号等级容量**：与原站客户端表一致，收藏女优 / 拉黑女优 / 期待列表上限分别为 Lv.1 60/60/60、Lv.2 120/120/160、Lv.3 240/240/400、Lv.4 480/480/800、Lv.5 1000/1000/1600、Lv.6 2000/2000/4000。`/api/me/sync` 与 `/api/me/migrate` 对会导致超限的新增操作返回 403 `quotaExceeded`，不落库；删除、更新已有条目和未设上限的集合不受影响。
 - **链接异常反馈**：`/api/feedback`（`reason=bad_link`）记录各链接的异常反馈并按客户端去重（重复 409）；`/api/feedback/link-status?code=<CODE>&client=<ID>` 返回 `counts` 与当前客户端 `reported`；`/api/feedback/link-cancel` 取消反馈。`/api/status`、`/api/health`、`/api/version` 与 `/api/v2/*` 管理接口和原站一样需要 `Authorization: Bearer <ADMIN_TOKEN>`（未建立加密会话返回 428，未配置或凭证错误返回 401）；授权后 `/api/v2/app/version` 与 `/api/version` 返回 `{ok:true,version:"v4.6.0"}`。
 - **片单（`/api/lists*`）**：完整匿名编辑密钥（`editKey`）模型，KV 存储。支持创建、更新、增删作品、删除、点赞；查询 `scope=public|mine|saved`，`mine` 支持 `X-LTX-Edit-Keys` 及登录账号（`authorUid`）两种归属识别，并支持 `code` 探针（`probe`）。公开片单同步合并进 `/playlist` SSR。公开片单满 10 部作品后作者获得基础 +2 贡献值，每个有效获赞再 +0.5（按账号/客户端去重，支持游客）；取消点赞、隐藏、删除作品或删除片单时自动回退对应贡献值，旧版“首个公开片单固定 +2”的历史奖励在首次变更时按新模型重算。
@@ -151,18 +152,18 @@ jasna-ltx/
 
 ## ⚡ 前端渐进加载（数据分片）
 
-- `data/movies.json` 仍是全量源数据（脚本与 RSS 使用）；页面不再直接拉它。
+- `data/movies.json` 仍是构建用全量源数据（同步脚本与 RSS 生成使用）；线上不再直接公开该文件或 `catalog.json`，页面和脚本改用脱敏后的 manifest、分片与 API。
 - 页面首次只加载 `data/movies-manifest.json`（元数据 + 评分统计 + 演员/分类计数）和 `data/chunks/000.json`（前 600 条），立即渲染；其余 20 块在后台按顺序拉取，边到边合并并更新列表，全部完成后写入 IndexedDB 作为完整缓存。下次访问直接从 IndexedDB 秒开，只读 manifest 校验 `total` / `updated_at`。
 - 新增/更新作品后运行 `python scripts/gen_chunks.py` 重新生成 `data/movies-manifest.json` 与 `data/chunks/`；`.github/workflows/sync.yml` 的「生成前端数据分片」步骤会在每次同步后自动执行并随数据一起提交。
 - 改动后由 Cloudflare Pages 自动部署；已打开的页面刷新后生效（首次需重新完整加载一遍以写入新缓存）。
 
-## 📡 RSS 订阅（最新磁力）
+## 📡 RSS 订阅（最新入库）
 
 站点提供一个自动生成的 RSS：<https://ltx.ltxrl.de/rss.xml>
 
-- 内容：按入库时间倒序的最新 100 个**磁力（magnet）**作品，标题即 torrent 名（如 `[LTX无码破解] KV-154 ...`），`<link>` 与 `<enclosure>` 都是 magnet URI；ed2k / 无链接作品不进入 RSS。
-- 更新：`.github/workflows/rss.yml` 在每次「自动更新 Jasna-LTX 数据」成功后运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。
-- qBittorrent：在 RSS 订阅里添加上述 URL 即可浏览。若要新磁力出现时自动下载，在「RSS 下载器」新建规则：必须包含 = 你想追的女优/系列关键词（可用正则），启用规则并打开 RSS 自动下载。不要用 `.*` 全量匹配——每天会新增几十个几 GB 的任务。
+- 内容：按入库时间倒序的最新 100 个已入库作品，`<link>` 指向作品详情页（`https://ltx.ltxrl.de/movie/<CODE>`），只含标题、番号、演员、发行日期、片商、入库日期等公开元数据；**不含真实下载链接、magnet 或 enclosure**，下载仍需在站内按账号/IP 额度领取。
+- 更新：`.github/workflows/sync.yml` 在每次同步任务中运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。
+- qBittorrent：可以把上述 URL 当作新作通知源阅读标题与作品页链接，但 RSS 不再提供可直接下载的磁力 URI，不能再用它绕过站内领取额度做自动下载。
 - 本地重新生成：`python scripts/gen_rss.py`（可设 `LTX_RSS_LIMIT` 控制条数）。
 
 ## BitComet 磁力下载
