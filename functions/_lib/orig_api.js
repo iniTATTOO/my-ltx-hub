@@ -436,6 +436,35 @@ async function handleItems(method, url, request, env, body) {
   return null;
 }
 
+function commentUid(client) {
+  const s = String(client || '');
+  let h1 = 2166136261;
+  let h2 = 3735928559;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619);
+    h2 = Math.imul(h2 ^ c, 1099511628211);
+  }
+  return 'u_' + ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(2, '0')).slice(0, 10);
+}
+
+function commentPublic(v, client) {
+  const liked = Array.isArray(v.liked) ? v.liked : [];
+  const ts = typeof v.created_at === 'number' ? v.created_at : (Number.isFinite(Date.parse(v.created_at)) ? Date.parse(v.created_at) : Date.now());
+  const out = {
+    id: v.id,
+    uid: v.uid || commentUid(v.client || ''),
+    authorLevel: Number.isFinite(Number(v.authorLevel)) ? Number(v.authorLevel) : 1,
+    body: v.body,
+    created_at: ts,
+    mine: client ? v.client === client : false,
+    likes: liked.length,
+    liked: client ? liked.indexOf(client) !== -1 : false,
+  };
+  if (v.authorName) out.authorName = v.authorName;
+  return out;
+}
+
 async function handleComments(method, url, request, env, body) {
   const KV = env && env.LTX_KV;
   if (url.pathname === '/api/comments' && method === 'GET') {
@@ -444,16 +473,8 @@ async function handleComments(method, url, request, env, body) {
     if (!code) return { status: 400, data: { reason: 'missingCode' } };
     if (!KV) return { status: 200, data: { items: [] } };
     const items = await listItems(KV, 'comment:' + code + ':');
-    items.sort((a, b) => Number(a.id) - Number(b.id));
-    const out = items.map((v) => {
-      const liked = Array.isArray(v.liked) ? v.liked : [];
-      return {
-        ...v,
-        likes: liked.length,
-        liked: client ? liked.indexOf(client) !== -1 : false,
-        mine: client ? v.client === client : false,
-      };
-    });
+    items.sort((a, b) => Number(b.id) - Number(a.id));
+    const out = items.map((v) => commentPublic(v, client));
     return { status: 200, data: { items: out } };
   }
   if (url.pathname === '/api/comments' && method === 'POST') {
@@ -471,17 +492,19 @@ async function handleComments(method, url, request, env, body) {
     const id = Date.now();
     const item = {
       id,
+      uid: commentUid(client),
       code,
+      authorLevel: 1,
       body: text,
       client,
       liked: [],
       likes: 0,
-      created_at: new Date().toISOString(),
+      created_at: Date.now(),
     };
     await KV.put('comment:' + code + ':' + id, JSON.stringify(item));
     await KV.put('idx:comment:' + id, 'comment:' + code + ':' + id);
     await KV.put('cooldown:' + client, String(Date.now()), { expirationTtl: 120 });
-    return { status: 200, data: { ...item, liked: false, mine: true } };
+    return { status: 200, data: commentPublic(item, client) };
   }
   if (url.pathname === '/api/comments/like' && method === 'POST') {
     const b = body || {};
