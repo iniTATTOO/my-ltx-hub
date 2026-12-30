@@ -334,7 +334,38 @@ export async function renderMovie({ origin, catalog, item, related, env, request
           ssrCss,
         }) +
         `<div id="app">\n<main class="ssr-shell"><header class="ssr-bar"><a class="ssr-bar-brand" href="/"><span class="ssr-mark">Jasna-LTX</span><span>资源库</span></a><nav class="ssr-nav"><a href="/">首页</a><a href="/playlist">片单广场</a></nav></header><nav class="ssr-crumb" aria-label="Breadcrumb"><a href="/">首页</a><span>/</span><span>${esc(code)}</span></nav><h1>未找到该作品 - Jasna-LTX 资源库</h1><p>${esc(code)}</p></main>\n</div>\n` +
-        tail({ code, firstPage: { items: [], total: 0, offset: 0, limit: 1, snapshot: catalog.snapshot }, gated: false, mode: 'movie' }),
+        tail({
+          code,
+          firstPage: {
+            items: [],
+            total: 0,
+            offset: 0,
+            limit: 1,
+            snapshot: catalog.snapshot,
+            metadataIncluded: false,
+            catalogTotal: catalog.catalogTotal,
+            baseTotal: 0,
+            hasPending: catalog.hasPending,
+            detailsPending: catalog.globalCounts ? catalog.globalCounts.detailsPending : 0,
+            statusCounts: { all: 0, ok: 0, pending: 0 },
+            actorCounts: [],
+            genreCounts: [],
+            makerCounts: [],
+            typeCounts: [],
+            subCount: 0,
+            soloCount: 0,
+            t98Count: 0,
+            actors: [],
+            actorTotals: [],
+            genreTotals: [],
+            updated_at: catalog.updatedAt,
+            nyaa: null,
+            avatars: {},
+            genres: {},
+          },
+          gated: false,
+          mode: 'movie',
+        }),
     };
   }
 
