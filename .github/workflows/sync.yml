@@ -79,6 +79,9 @@ jobs:
       - name: 质量审计（全部有链/无重复/无坏题材/无占位封面）
         run: python scripts/audit_catalog.py
 
+      - name: 公开资源脱敏审计（禁止链接泄漏与未授权静态文件）
+        run: python scripts/audit_public_assets.py
+
       - name: 检查是否有变更
         id: verify
         run: |
