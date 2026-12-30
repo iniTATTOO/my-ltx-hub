@@ -37,6 +37,8 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
 from pathlib import Path
 
+from merge_mirror_snapshots import genre_reverse_map, normalize_genres
+
 ROOT = Path(__file__).resolve().parent.parent
 MOVIES = ROOT / "data" / "movies.json"
 STATE = ROOT / "data" / "nyaa-ltx-cache.json"
@@ -539,6 +541,7 @@ def discover(cache: dict, opener, args, items: list[dict], state_path: Path):
 
 def apply_to_catalogue(cache: dict, opener, args, movies: dict):
     items = movies.setdefault("items", [])
+    genre_rev = genre_reverse_map(movies)
     by_code: dict[str, list[dict]] = {}
     for it in items:
         by_code.setdefault(normalize_code(it.get("code")), []).append(it)
@@ -686,6 +689,7 @@ def apply_to_catalogue(cache: dict, opener, args, movies: dict):
                 fallback_added += 1
             else:
                 new_item = build_new_item(item, magnet, size_bytes, int(r.get("ts") or 0))
+            new_item["genres"] = normalize_genres(new_item.get("genres") or [], genre_rev)
             items.append(new_item)
             by_code.setdefault(code, []).append(new_item)
             btih_used[h] = code

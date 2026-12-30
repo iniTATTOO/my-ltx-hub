@@ -29,6 +29,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -154,17 +155,22 @@ def load_original_allowlist():
     return None
 
 
+def norm_genre_label(s):
+    s = unicodedata.normalize("NFKC", str(s or "")).lower()
+    return re.sub(r"[\s\-_/・。、，,.!！?？:：;；「」『』()（）【】\[\]〜~…&＆×]", "", s)
+
+
 def genre_reverse_map(data):
     """zh/en/ja label -> official cX=Y genre code, from our own genre dictionary."""
     rev = {}
     g = data.get("genres") or {}
     if isinstance(g, dict):
         for k, v in g.items():
-            if not re.match(r"^c\d+=\d+$", str(k)) or not isinstance(v, list):
-                continue
-            for lab in v:
-                if isinstance(lab, str) and lab.strip():
-                    rev.setdefault(lab.strip().lower(), str(k))
+            if isinstance(v, list):
+                for lab in v:
+                    if isinstance(lab, str) and lab.strip():
+                        rev.setdefault(norm_genre_label(lab), str(k))
+            rev.setdefault(norm_genre_label(k), str(k))
     return rev
 
 
@@ -174,7 +180,11 @@ def normalize_genres(genres, rev):
         if not isinstance(g, str) or not g.strip():
             continue
         g = g.strip()
-        val = rev.get(g.lower()) or g
+        val = rev.get(norm_genre_label(g))
+        if not val:
+            # Never keep raw display names in the genre array; unknown labels
+            # are dropped instead of breaking the code-based filter UI.
+            continue
         if val not in out:
             out.append(val)
     return out
@@ -226,6 +236,8 @@ def fill_existing(it, src, stats):
             if KANA.search(str(val)) or not HAN.search(str(val)):
                 return
         if key in ("cover", "shot"):
+            if re.search(r"(noimage_|now_printing|nowprinting|placeholder|logo_)", str(val), re.I):
+                return
             val = proxify(val, 360, 500) if key == "cover" else proxify(val, 900, 0)
             if not val:
                 return
