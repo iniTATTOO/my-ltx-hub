@@ -102,7 +102,11 @@ def parse_detail(html, vid=""):
     origin = RE_ORIGIN.search(html)
     if origin:
         out["title"] = clean_text(origin.group(1))
-        out["title_zh"] = clean_text(zh.group(1)) if zh else clean_text(h2raw)
+        # Only a real current-title is a Chinese translation.  Never fall back
+        # to the original/fallback h2 text here: it is not a translation and
+        # would make the cache claim a title_zh that JavDB does not provide.
+        if zh:
+            out["title_zh"] = clean_text(zh.group(1))
     elif zh:
         out["title"] = clean_text(zh.group(1))
     else:
