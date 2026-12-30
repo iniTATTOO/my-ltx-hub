@@ -1186,8 +1186,15 @@ async function authUser(request, env) {
   if (!user) return null;
   if (env && env.LTX_KV) {
     try {
-      const sess = await env.LTX_KV.get('usess:' + claims.u + ':' + claims.s);
-      if (!sess) return null;
+      let alive = false;
+      if (Array.isArray(user.sessions)) {
+        alive = user.sessions.some((x) => x && x.id === claims.s && (Number(x.expiresAt) || 0) > Date.now());
+      }
+      if (!alive) {
+        const sess = await env.LTX_KV.get('usess:' + claims.u + ':' + claims.s);
+        alive = !!sess;
+      }
+      if (!alive) return null;
     } catch (_) {}
   }
   return { user, sid: claims.s };
@@ -1206,8 +1213,39 @@ async function createSession(env, user, request, url) {
       );
     }
   } catch (_) {}
+  try {
+    if (!Array.isArray(user.sessions)) user.sessions = [];
+    user.sessions = user.sessions.filter((x) => x && x.id && (Number(x.expiresAt) || 0) > now && x.id !== sid).slice(-19);
+    user.sessions.push({ id: sid, deviceHint: deviceHint(request), createdAt: now, lastUsedAt: now, expiresAt: exp });
+    await writeUser(env, user);
+  } catch (_) {}
   const token = await signPayload({ u: user.uid, s: sid, e: exp });
   return { sid, token };
+}
+
+async function revokeOtherSessions(env, user, keepSid) {
+  let revoked = 0;
+  const KV = env && env.LTX_KV;
+  const keep = [];
+  for (const x of (Array.isArray(user.sessions) ? user.sessions : [])) {
+    if (!x || !x.id) continue;
+    if (x.id === keepSid) { keep.push(x); continue; }
+    try { if (KV) await KV.delete('usess:' + user.uid + ':' + x.id); } catch (_) {}
+    revoked++;
+  }
+  user.sessions = keep;
+  try { await writeUser(env, user); } catch (_) {}
+  if (KV) {
+    try {
+      const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+      for (const k of page.keys || []) {
+        const sid = k.name.slice(('usess:' + user.uid + ':').length);
+        if (keepSid && sid === keepSid) continue;
+        await KV.delete(k.name);
+      }
+    } catch (_) {}
+  }
+  return revoked;
 }
 
 function contributionOf(user, today) {
@@ -1319,18 +1357,6 @@ async function handleAuth(method, url, request, env, body, ctx) {
   };
 
   if (path === '/api/auth/me' && method === 'GET') {
-    if (user && KV && auth) {
-      try {
-        const sk = 'usess:' + user.uid + ':' + auth.sid;
-        const srec = await KV.get(sk, 'json');
-        if (srec) {
-          const nowMs = Date.now();
-          srec.lastUsedAt = nowMs;
-          srec.expiresAt = nowMs + AUTH_TTL_MS;
-          await KV.put(sk, JSON.stringify(srec), { expirationTtl: 2592000 });
-        }
-      } catch (_) {}
-    }
     if (!user) {
       return {
         status: 200,
@@ -1345,20 +1371,50 @@ async function handleAuth(method, url, request, env, body, ctx) {
     }
     const sessions = [];
     try {
-      if (KV) {
-        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
-        for (const k of page.keys || []) {
-          const s = await KV.get(k.name, 'json');
-          if (s && s.id) {
-            sessions.push({ id: s.id, deviceHint: s.deviceHint || '', current: s.id === auth.sid, lastUsedAt: Number(s.lastUsedAt) || 0 });
-          }
-        }
+      const nowMs = Date.now();
+      if (!Array.isArray(user.sessions)) user.sessions = [];
+      let cur = user.sessions.find((x) => x && x.id === auth.sid);
+      if (!cur) {
+        cur = { id: auth.sid, deviceHint: deviceHint(request), createdAt: nowMs, lastUsedAt: nowMs, expiresAt: nowMs + AUTH_TTL_MS };
+        user.sessions.push(cur);
+      } else {
+        cur.lastUsedAt = nowMs;
+        cur.expiresAt = nowMs + AUTH_TTL_MS;
       }
+      user.sessions = user.sessions.filter((x) => x && x.id && (Number(x.expiresAt) || 0) > nowMs).slice(-20);
+      try { await writeUser(env, user); } catch (_) {}
+      if (KV) {
+        try {
+          const sk = 'usess:' + user.uid + ':' + auth.sid;
+          const srec = await KV.get(sk, 'json');
+          const recOut = srec || { id: auth.sid, deviceHint: cur.deviceHint || '', createdAt: cur.createdAt || nowMs };
+          recOut.lastUsedAt = nowMs;
+          recOut.expiresAt = nowMs + AUTH_TTL_MS;
+          await KV.put(sk, JSON.stringify(recOut), { expirationTtl: 2592000 });
+        } catch (_) {}
+      }
+      const map = new Map();
+      for (const x of user.sessions) {
+        if (!x || !x.id) continue;
+        map.set(x.id, { id: x.id, deviceHint: x.deviceHint || '', current: x.id === auth.sid, lastUsedAt: Number(x.lastUsedAt) || 0 });
+      }
+      if (KV) {
+        try {
+          const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+          for (const k of page.keys || []) {
+            const sid = k.name.slice(('usess:' + user.uid + ':').length);
+            if (map.has(sid)) continue;
+            const srec = await KV.get(k.name, 'json');
+            if (srec && srec.id) map.set(sid, { id: srec.id, deviceHint: srec.deviceHint || '', current: srec.id === auth.sid, lastUsedAt: Number(srec.lastUsedAt) || 0 });
+          }
+        } catch (_) {}
+      }
+      for (const row of map.values()) sessions.push(row);
     } catch (_) {}
-    if (!sessions.some((s) => s.current)) {
+    if (!sessions.some((x) => x.current)) {
       sessions.unshift({ id: auth.sid, deviceHint: deviceHint(request), current: true, lastUsedAt: Date.now() });
     }
-    sessions.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.lastUsedAt) - Number(a.lastUsedAt));
+    sessions.sort((x, y) => Number(y.current) - Number(x.current) || Number(y.lastUsedAt) - Number(x.lastUsedAt));
     return {
       status: 200,
       data: {
@@ -1405,7 +1461,7 @@ async function handleAuth(method, url, request, env, body, ctx) {
       uid, email, displayName: '', salt, pwHash: hash, pwIter: 100000, createdAt: now,
       hasSyncCode: false, syncCodeHash: '', recoveryRotatedAt: 0,
       contribution: { score: 0, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, lastCheckin: '' },
-      cursor: 0, entries: {},
+      cursor: 0, entries: {}, sessions: [], awarded: {},
     };
     await writeUser(env, rec);
     try {
@@ -1438,9 +1494,15 @@ async function handleAuth(method, url, request, env, body, ctx) {
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
-    if (auth && KV) {
+    if (auth && user) {
       try {
-        await KV.delete('usess:' + user.uid + ':' + auth.sid);
+        if (KV) await KV.delete('usess:' + user.uid + ':' + auth.sid);
+      } catch (_) {}
+      try {
+        if (Array.isArray(user.sessions)) {
+          user.sessions = user.sessions.filter((x) => x && x.id !== auth.sid);
+          await writeUser(env, user);
+        }
       } catch (_) {}
     }
     setCookie('', 0);
@@ -1489,28 +1551,27 @@ async function handleAuth(method, url, request, env, body, ctx) {
   if (path === '/api/auth/sessions/revoke' && method === 'POST') {
     if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
     let revoked = 0;
-    if (KV) {
-      try {
-        if (b.allOthers) {
-          const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
-          for (const k of page.keys || []) {
-            const sid = k.name.slice(('usess:' + user.uid + ':').length);
-            if (sid === auth.sid) continue;
-            await KV.delete(k.name);
-            revoked++;
-          }
-        } else if (b.sessionId) {
-          const sid = str(b.sessionId, 64);
-          const name = 'usess:' + user.uid + ':' + sid;
-          const existing = await KV.get(name);
-          if (existing) {
-            await KV.delete(name);
-            revoked++;
-          }
-          if (sid === auth.sid) setCookie('', 0);
+    try {
+      if (b.allOthers) {
+        revoked = await revokeOtherSessions(env, user, auth.sid);
+      } else if (b.sessionId) {
+        const sid = str(b.sessionId, 64);
+        let existed = false;
+        if (Array.isArray(user.sessions) && user.sessions.some((x) => x && x.id === sid)) existed = true;
+        if (KV) {
+          try {
+            if (await KV.get('usess:' + user.uid + ':' + sid)) existed = true;
+            await KV.delete('usess:' + user.uid + ':' + sid);
+          } catch (_) {}
         }
-      } catch (_) {}
-    }
+        if (Array.isArray(user.sessions)) {
+          user.sessions = user.sessions.filter((x) => x && x.id !== sid);
+          try { await writeUser(env, user); } catch (_) {}
+        }
+        if (existed) revoked++;
+        if (sid === auth.sid) setCookie('', 0);
+      }
+    } catch (_) {}
     return { status: 200, data: { revoked } };
   }
 
@@ -1530,14 +1591,8 @@ async function handleAuth(method, url, request, env, body, ctx) {
     user.pwHash = await hashPassword(next, ub64u(salt), 100000);
     user.pwIter = 100000;
     await writeUser(env, user);
-    if (b.revokeOthers && KV) {
-      try {
-        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
-        for (const k of page.keys || []) {
-          const sid = k.name.slice(('usess:' + user.uid + ':').length);
-          if (sid !== auth.sid) await KV.delete(k.name);
-        }
-      } catch (_) {}
+    if (b.revokeOthers) {
+      try { await revokeOtherSessions(env, user, auth.sid); } catch (_) {}
     }
     return { status: 200, data: { ok: true } };
   }
@@ -1559,14 +1614,8 @@ async function handleAuth(method, url, request, env, body, ctx) {
     try {
       await KV.put('scode:' + hash, user.uid);
     } catch (_) {}
-    if (b.revokeOthers && KV) {
-      try {
-        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
-        for (const k of page.keys || []) {
-          const sid = k.name.slice(('usess:' + user.uid + ':').length);
-          if (sid !== auth.sid) await KV.delete(k.name);
-        }
-      } catch (_) {}
+    if (b.revokeOthers) {
+      try { await revokeOtherSessions(env, user, auth.sid); } catch (_) {}
     }
     return { status: 200, data: { syncCode: code, rotatedAt: user.recoveryRotatedAt } };
   }
@@ -1606,11 +1655,10 @@ async function handleAuth(method, url, request, env, body, ctx) {
     rec.salt = salt;
     rec.pwHash = await hashPassword(next, ub64u(salt), 100000);
     rec.pwIter = 100000;
-    await writeUser(env, rec);
     try {
-      const page = await KV.list({ prefix: 'usess:' + rec.uid + ':' });
-      for (const k of page.keys || []) await KV.delete(k.name);
+      await revokeOtherSessions(env, rec, '');
     } catch (_) {}
+    await writeUser(env, rec);
     return { status: 200, data: { email: rec.email || '' } };
   }
 
