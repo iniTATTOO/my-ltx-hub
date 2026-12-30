@@ -668,16 +668,12 @@
   window.v2dpActorPref = function (ev, btn, kind) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var name = btn && btn.getAttribute('data-actor') || '';
-    var key = kind === 'block' ? 'v2.actorBlocks' : 'v2.actorFavs';
-    var arr = [];
-    try { arr = JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) {}
-    if (!Array.isArray(arr)) arr = [];
-    var on = arr.indexOf(name) < 0;
-    if (on) arr.push(name); else arr = arr.filter(function (x) { return x !== name; });
-    try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e2) {}
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn.classList.toggle('on', on);
-    toast(kind === 'block' ? ((on ? '已标记屏蔽：' : '已取消屏蔽：') + name) : ((on ? '已收藏女优：' : '已取消收藏女优：') + name));
+    if (!name) return;
+    if (kind === 'block') {
+      if (window.v2requestBlockActor) window.v2requestBlockActor(name);
+    } else {
+      if (window.v2actorFavToggle) window.v2actorFavToggle(name);
+    }
   };
   function simCardsHtml(similar) {
     if (!similar || !similar.length) return '';
@@ -698,8 +694,8 @@
     var added = addedMs(it);
     var favs = [], actFavs = [], actBlocks = [], dismissed = [];
     try { favs = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); } catch (e) {}
-    try { actFavs = JSON.parse(localStorage.getItem('v2.actorFavs') || '[]'); } catch (e) {}
-    try { actBlocks = JSON.parse(localStorage.getItem('v2.actorBlocks') || '[]'); } catch (e) {}
+    try { actFavs = window.v2readActorFavs ? window.v2readActorFavs() : JSON.parse(localStorage.getItem('v2.actorFavs') || '[]'); } catch (e) {}
+    try { actBlocks = window.v2readBlockedActors ? window.v2readBlockedActors() : JSON.parse(localStorage.getItem('v2.actorBlocks') || '[]'); } catch (e) {}
     try { dismissed = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
     if (!Array.isArray(favs)) favs = [];
     if (!Array.isArray(actFavs)) actFavs = [];
@@ -711,15 +707,18 @@
     if (raw != null) scoreTip += 'javdb 原始 ' + (typeof raw === 'number' ? raw.toFixed(2) : raw) + ' 分（' + votes + ' 人）';
     var actorsHtml = actors.map(function (a) {
       var first = String(a || '').slice(0, 1);
-      var isFav = actFavs.indexOf(a) >= 0;
-      var isBlock = actBlocks.indexOf(a) >= 0;
-      return '<span class="actor-chip" data-v-b9c3591b="">' +
+      var normA = window.v2normActorName ? window.v2normActorName(a) : a;
+      var isFav = actFavs.indexOf(normA) >= 0;
+      var isBlock = actBlocks.indexOf(normA) >= 0;
+      var blkLab = (isBlock ? '取消屏蔽 ' : '屏蔽 ') + a;
+      var favLab = (isFav ? '取消收藏 ' : '收藏 ') + a;
+      return '<span class="actor-chip' + (isFav ? ' fav' : '') + (isBlock ? ' blocked' : '') + '" data-v-b9c3591b="">' +
         '<button class="actor-chip-main" data-v-b9c3591b="" type="button" lang="ja" data-actor="' + esc(a) + '" onclick="v2dpActorSearch(this)">' +
           '<span data-v-d988f14f="" data-v-b9c3591b="" class="avatar" aria-hidden="true" style="width:22px;height:22px;font-size:10px;"><span data-v-d988f14f="" lang="ja">' + esc(first) + '</span></span>' +
           '<span data-v-b9c3591b="">' + esc(a) + '</span>' +
         '</button>' +
-        '<button class="actor-chip-act block' + (isBlock ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isBlock ? 'true' : 'false') + '" title="屏蔽 ' + esc(a) + '" aria-label="屏蔽 ' + esc(a) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'block\')">' + iconSvg('ban', 13) + '</button>' +
-        '<button class="actor-chip-act fav' + (isFav ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isFav ? 'true' : 'false') + '" title="收藏 ' + esc(a) + '" aria-label="收藏 ' + esc(a) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'fav\')">' + iconSvg('star', 13) + '</button>' +
+        '<button class="actor-chip-act block' + (isBlock ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isBlock ? 'true' : 'false') + '" title="' + esc(blkLab) + '" aria-label="' + esc(blkLab) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'block\')">' + iconSvg('ban', 13) + '</button>' +
+        '<button class="actor-chip-act fav' + (isFav ? ' on' : '') + '" data-v-b9c3591b="" type="button" aria-pressed="' + (isFav ? 'true' : 'false') + '" title="' + esc(favLab) + '" aria-label="' + esc(favLab) + '" data-actor="' + esc(a) + '" onclick="v2dpActorPref(event,this,\'fav\')">' + iconSvg('star', 13) + '</button>' +
       '</span>';
     }).join('');
     var resBtns = '';
