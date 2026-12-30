@@ -2699,6 +2699,16 @@ function quotaDayInfo(nowMs) {
   return { day, resetAt };
 }
 
+function quotaMonthInfo(nowMs) {
+  // Monthly bonuses reset at 00:00 on the 1st in UTC+8, matching the
+  // original client's month-boundary calculation.
+  const t = new Date(nowMs + 8 * 3600 * 1000);
+  const y = t.getUTCFullYear();
+  const m = t.getUTCMonth();
+  const resetAt = Date.UTC(y, m + 1, 1, 0, 0, 0) - 8 * 3600 * 1000;
+  return { resetAt };
+}
+
 async function readQuotaState(request, env, user = null) {
   const now = Date.now();
   const { day, resetAt } = quotaDayInfo(now);
@@ -2722,6 +2732,7 @@ function quotaPublic(state, used) {
   const n = Number(used) || 0;
   const tier = Number.isFinite(Number(state.tier)) ? Number(state.tier) : 0;
   const limit = state.limit === null ? null : (Number.isFinite(Number(state.limit)) ? Number(state.limit) : 60);
+  const month = quotaMonthInfo(Date.now());
   return {
     tier,
     used: n,
@@ -2729,6 +2740,11 @@ function quotaPublic(state, used) {
     remaining: limit === null ? null : Math.max(0, limit - n),
     day: state.day,
     resetAt: state.resetAt,
+    // The 2026-12-30 original client renders this optional block in the
+    // profile quota panel and adds its remaining value to dailyQuotaExceeded
+    // messages.  Resource-removal compensation is not available in this
+    // file-backed catalogue, so the contract is kept with a zero balance.
+    monthlyBonus: { limit: 0, remaining: 0, used: 0, resetAt: month.resetAt },
   };
 }
 

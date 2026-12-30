@@ -415,6 +415,17 @@ function normalizeParams(input, defaults) {
   const actor = typeof p.actor === 'string' && p.actor ? p.actor : null;
   const maker = typeof p.maker === 'string' && p.maker ? p.maker : null;
   const hideActors = Array.isArray(p.hideActors) ? p.hideActors : [];
+  const dateFrom = typeof p.dateFrom === 'string' && p.dateFrom ? p.dateFrom : null;
+  const dateTo = typeof p.dateTo === 'string' && p.dateTo ? p.dateTo : null;
+  // The original client switches to admission-time filtering with
+  // dateField:'added' and sends the browser's getTimezoneOffset() in
+  // dateTz.  Keep release-date filtering as the default for older clients.
+  const dateField = (dateFrom || dateTo) && p.dateField === 'added' ? 'added' : 'date';
+  const dateTzRaw = Number(p.dateTz);
+  const dateTz =
+    dateField === 'added' && Number.isFinite(dateTzRaw)
+      ? Math.max(-840, Math.min(840, Math.trunc(dateTzRaw)))
+      : 0;
   return {
     q,
     qFolded: q ? foldHan(q).toLowerCase() : '',
@@ -432,8 +443,10 @@ function normalizeParams(input, defaults) {
     solo: p.solo === true || p.solo === 1 || p.solo === '1',
     t98: p.t98 === true || p.t98 === 1 || p.t98 === '1',
     downloaded: p.downloaded === true || p.downloaded === 1 || p.downloaded === '1',
-    dateFrom: typeof p.dateFrom === 'string' ? p.dateFrom : null,
-    dateTo: typeof p.dateTo === 'string' ? p.dateTo : null,
+    dateFrom,
+    dateTo,
+    dateField,
+    dateTz,
     downloadedCodes: Array.isArray(p.downloadedCodes) ? p.downloadedCodes : undefined,
     wantCodes: Array.isArray(p.wantCodes) ? p.wantCodes : undefined,
     hideCodes: Array.isArray(p.hideCodes) ? p.hideCodes : [],
@@ -465,8 +478,18 @@ function matches(p, q, sets) {
   if (q.sub && !p.hasSub) return false;
   if (q.solo && !p.solo) return false;
   if (q.t98 && !p.t98) return false;
-  if (q.dateFrom && (!p.date || p.date < q.dateFrom)) return false;
-  if (q.dateTo && (!p.date || p.date > q.dateTo)) return false;
+  if (q.dateField === 'added') {
+    if (q.dateFrom || q.dateTo) {
+      // added_at is UTC milliseconds; dateTz uses JS getTimezoneOffset()
+      // (UTC - local) so subtracting it yields the browser-local calendar day.
+      const localDate = p.added > 0 ? new Date(p.added - q.dateTz * 60000).toISOString().slice(0, 10) : '';
+      if (q.dateFrom && (!localDate || localDate < q.dateFrom)) return false;
+      if (q.dateTo && (!localDate || localDate > q.dateTo)) return false;
+    }
+  } else {
+    if (q.dateFrom && (!p.date || p.date < q.dateFrom)) return false;
+    if (q.dateTo && (!p.date || p.date > q.dateTo)) return false;
+  }
   if (q.downloaded) {
     if (sets.downloaded) {
       if (!sets.downloaded.has(p.code.toUpperCase())) return false;
