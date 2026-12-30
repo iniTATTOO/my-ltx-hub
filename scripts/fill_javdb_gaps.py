@@ -36,6 +36,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 BASES = ("https://javdb.com", "https://javdb570.com")
 COOKIE_HEADER = ""
+SEARCH_BLOCKED = False
 
 RE_TAG = re.compile(r"<[^>]+>")
 RE_WS = re.compile(r"[\s　]+")
@@ -289,7 +290,27 @@ def _cookie_pairs_from_file(path):
     return pairs
 
 
+def is_login_page(html):
+    if not html:
+        return False
+    m = re.search(r"<title>(.*?)</title>", html[:5000], re.S | re.I)
+    title = m.group(1) if m else ""
+    if "登入" in title and "JavDB" in title:
+        return True
+    return "/users/sign_in" in html and "video-title" not in html
+
+
+def save_cache(cache):
+    tmp = CACHE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False)
+    os.replace(tmp, CACHE)
+
+
 def search_exact(code):
+    global SEARCH_BLOCKED
+    if SEARCH_BLOCKED:
+        return ""
     for base in BASES:
         try:
             html = fetch_html(base + "/search?q=" + urllib.parse.quote(code))
@@ -297,11 +318,103 @@ def search_exact(code):
             continue
         if not html:
             continue
+        if is_login_page(html):
+            SEARCH_BLOCKED = True
+            break
         want = norm_code(code)
         for vid, c in RE_SEARCH_CARD.findall(html):
             if norm_code(c) == want:
                 return vid
     return ""
+
+
+def discover_prefix_vids(pending, search_cache, prefix_state, max_requests, gap, stats, cache, dry_run):
+    """Resolve many no-vid items with a few JavDB code-prefix searches.
+
+    A guest search returns up to 40 cards per page. Searching a prefix (e.g.
+    `MIDA`) therefore resolves many exact codes at once. Requests are capped by
+    --prefix-search; when JavDB shows its login/rate-limit page we stop at once
+    and keep the page state so a later run continues without repeating work.
+    """
+    global SEARCH_BLOCKED
+    wanted = {}
+    groups = {}
+    for code, vid, _it in pending:
+        if vid or search_cache.get(code.upper()):
+            continue
+        key = norm_code(code)
+        if not key:
+            continue
+        wanted[key] = code
+        prefix = re.split(r"[-_\s]", code.strip().upper(), 1)[0]
+        if prefix:
+            groups.setdefault(prefix, []).append(key)
+    if not groups:
+        return 0
+
+    def unresolved(prefix):
+        return [k for k in groups[prefix] if wanted[k].upper() not in search_cache]
+
+    active = [p for p in groups if not prefix_state.get(p, {}).get("done")]
+    requests = 0
+    found = 0
+    errors = 0
+    while active and requests < max_requests and not SEARCH_BLOCKED:
+        prefix = max(active, key=lambda p: (len(unresolved(p)), p))
+        left = unresolved(prefix)
+        st = prefix_state.setdefault(prefix, {})
+        if not left:
+            st["done"] = True
+            active.remove(prefix)
+            continue
+        if st.get("done"):
+            active.remove(prefix)
+            continue
+        page = int(st.get("pages") or 0) + 1
+        url = "%s/search?q=%s&f=all&page=%d" % (BASES[0], urllib.parse.quote(prefix), page)
+        try:
+            html = fetch_html(url)
+        except Exception as e:
+            errors += 1
+            stats["_prefix_error"] = stats.get("_prefix_error", 0) + 1
+            print("WARN prefix", prefix, repr(e)[:100], flush=True)
+            if errors >= 3:
+                break
+            time.sleep(gap)
+            continue
+        requests += 1
+        stats["_prefix_requests"] = stats.get("_prefix_requests", 0) + 1
+        if is_login_page(html):
+            SEARCH_BLOCKED = True
+            stats["_prefix_blocked"] = stats.get("_prefix_blocked", 0) + 1
+            print("prefix search hit JavDB login/limit page; stopping", flush=True)
+            break
+        cards = RE_SEARCH_CARD.findall(html)
+        matched = 0
+        for vid, card_code in cards:
+            key = norm_code(card_code)
+            code = wanted.get(key)
+            if code and code.upper() not in search_cache:
+                search_cache[code.upper()] = vid
+                matched += 1
+        found += matched
+        st["pages"] = page
+        st["updated"] = int(time.time())
+        left = unresolved(prefix)
+        if not cards:
+            st["done"] = True
+            active.remove(prefix)
+        elif not left or len(cards) < 40:
+            st["done"] = True
+            active.remove(prefix)
+        if not dry_run:
+            save_cache(cache)
+        print("prefix", prefix, "page", page, "cards", len(cards), "matched", matched,
+              "left", len(left), "requests", requests, flush=True)
+        time.sleep(gap)
+    if found:
+        stats["_prefix_found"] = stats.get("_prefix_found", 0) + found
+    return found
 
 
 def apply_fields(item, d, genre_map, stats):
@@ -387,6 +500,10 @@ def main():
     ap.add_argument("--budget", type=float, default=300)
     ap.add_argument("--gap", type=float, default=1.2)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--prefix-search", type=int, default=0,
+                    help="max JavDB code-prefix search requests to discover missing video ids")
+    ap.add_argument("--no-exact-search", action="store_true",
+                    help="skip per-code JavDB search (use with --prefix-search without a login cookie)")
     ap.add_argument("--cookie-file", default=os.environ.get("JAVDB_COOKIE_FILE", ""),
                     help="browser-exported JavDB cookies (JSON/Netscape/raw header); never stored")
     args = ap.parse_args()
@@ -414,6 +531,7 @@ def main():
         cache = {}
     by_vid = cache.setdefault("by_vid", {})
     search_cache = cache.setdefault("search", {})
+    prefix_state = cache.setdefault("prefix", {})
     stats = {}
     changed_any = False
     targets = []
@@ -450,12 +568,21 @@ def main():
         else:
             pending.append((code, vid, it))
     t0 = time.time()
+    if args.prefix_search > 0:
+        discover_prefix_vids(pending, search_cache, prefix_state, args.prefix_search,
+                             args.gap, stats, cache, args.dry_run)
+        new_codes = {p[0].upper() for p in pending if not p[1] and search_cache.get(p[0].upper())}
+        if new_codes:
+            # Fetch the hard (no known id) items first while the run's detail budget is fresh.
+            pending.sort(key=lambda p: 0 if p[0].upper() in new_codes else 1)
     for code, vid, it in pending:
         if fetched >= args.limit or time.time() - t0 > args.budget:
             break
         # need network lookup
         try:
             if not vid:
+                vid = search_cache.get(code.upper(), "")
+            if not vid and not args.no_exact_search and not SEARCH_BLOCKED:
                 vid = search_exact(code)
                 if vid:
                     search_cache[code.upper()] = vid
@@ -487,8 +614,7 @@ def main():
             if fetched % 10 == 0:
                 if not args.dry_run:
                     try:
-                        json.dump(cache, open(CACHE + ".tmp", "w", encoding="utf-8"), ensure_ascii=False)
-                        os.replace(CACHE + ".tmp", CACHE)
+                        save_cache(cache)
                     except Exception:
                         pass
                 print("fetched", fetched, "cached_hits", cached_hits, "elapsed %.0fs" % (time.time() - t0),
@@ -507,10 +633,7 @@ def main():
         os.replace(tmp, DATA)
     if not args.dry_run:
         cache["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        tmp = CACHE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cache, f, ensure_ascii=False)
-        os.replace(tmp, CACHE)
+        save_cache(cache)
     out = {"targets": len(targets), "fetched": fetched, "cached_hits": cached_hits,
            "changed": changed_any, "stats": stats, "elapsed": round(time.time() - t0, 1)}
     if COOKIE_HEADER:
