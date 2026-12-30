@@ -1493,6 +1493,15 @@ function applySnapshot(user, snapshot) {
 //   guest = 60/day; Lv.1..Lv.5 = 120/240/480/960/1920; Lv.6 = unlimited.
 const QUOTA_TIER_LIMITS = [60, 120, 240, 480, 960, 1920, null];
 const ACCOUNT_LEVEL_MIN_SCORES = [0, 50, 200, 500, 1200, 3000];
+const QUOTA_TIER_COLLECTION_CAPS = [
+  { fav_actor: 20, block_actor: 20, expect: 20 },
+  { fav_actor: 60, block_actor: 60, expect: 60 },
+  { fav_actor: 120, block_actor: 120, expect: 160 },
+  { fav_actor: 240, block_actor: 240, expect: 400 },
+  { fav_actor: 480, block_actor: 480, expect: 800 },
+  { fav_actor: 1000, block_actor: 1000, expect: 1600 },
+  { fav_actor: 2000, block_actor: 2000, expect: 4000 },
+];
 
 function quotaTierForScore(score) {
   const s = Number(score) || 0;
@@ -1511,6 +1520,92 @@ function accountQuotaTier(user) {
 function quotaLimitForTier(tier) {
   const t = Number.isFinite(tier) ? Math.max(0, Math.min(QUOTA_TIER_LIMITS.length - 1, Math.floor(tier))) : 0;
   return QUOTA_TIER_LIMITS[t];
+}
+
+function collectionCapsForTier(tier) {
+  const t = Number.isFinite(tier) ? Math.max(0, Math.min(QUOTA_TIER_COLLECTION_CAPS.length - 1, Math.floor(tier))) : 0;
+  return QUOTA_TIER_COLLECTION_CAPS[t];
+}
+
+// Reject only operations that would add a capped collection entry over the
+// account's current level limit.  Deletions and metadata updates stay allowed
+// even if an older account already holds more than its current tier allows.
+function syncCollectionCapViolation(user, tier, ops) {
+  const caps = collectionCapsForTier(tier);
+  const counts = { fav_actor: 0, block_actor: 0, expect: 0 };
+  const state = new Map();
+  for (const [mk, e] of Object.entries((user && user.entries) || {})) {
+    if (!e || typeof e !== 'object') continue;
+    const kind = String(e.kind || mk.split('\u0000')[0]);
+    const active = !e.deleted;
+    state.set(mk, { kind, active, updatedAt: Number(e.updatedAt) || 0 });
+    if (active && caps[kind] !== undefined) counts[kind] += 1;
+  }
+  for (const op of (Array.isArray(ops) ? ops : []).slice(0, 200)) {
+    if (!op || typeof op !== 'object') continue;
+    const kind = String(op.kind || '');
+    const key = str(op.key, 200);
+    if (!SYNC_KINDS.has(kind) || !key || caps[kind] === undefined) continue;
+    const mk = kind + '\u0000' + key;
+    const updatedAt = Number.isFinite(op.updatedAt) ? Math.floor(op.updatedAt) : Date.now();
+    const cur = state.get(mk);
+    if (cur && cur.updatedAt > updatedAt) continue;
+    const was = !!(cur && cur.active);
+    const will = !op.deleted;
+    if (will && !was) {
+      if (counts[kind] >= caps[kind]) return { kind, limit: caps[kind] };
+      counts[kind] += 1;
+    } else if (!will && was) {
+      counts[kind] -= 1;
+    }
+    state.set(mk, { kind, active: will, updatedAt });
+  }
+  return null;
+}
+
+function snapshotCollectionCapViolation(user, tier, snapshot, mode) {
+  const caps = collectionCapsForTier(tier);
+  const snap = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  const arrays = [
+    ['fav_actor', snap.favActors],
+    ['block_actor', snap.blockActors],
+    ['expect', snap.expect],
+  ];
+  const active = new Set();
+  const counts = { fav_actor: 0, block_actor: 0, expect: 0 };
+  if (mode !== 'replace') {
+    for (const [mk, e] of Object.entries((user && user.entries) || {})) {
+      if (!e || typeof e !== 'object' || e.deleted) continue;
+      const kind = String(e.kind || mk.split('\u0000')[0]);
+      if (caps[kind] === undefined) continue;
+      active.add(mk);
+      counts[kind] += 1;
+    }
+  }
+  for (const [kind, list] of arrays) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list.slice(0, 5000)) {
+      if (typeof raw !== 'string' || !raw) continue;
+      const mk = kind + '\u0000' + str(raw, 200);
+      if (active.has(mk)) continue;
+      if (counts[kind] >= caps[kind]) return { kind, limit: caps[kind] };
+      active.add(mk);
+      counts[kind] += 1;
+    }
+  }
+  return null;
+}
+
+function quotaCapError(violation) {
+  return {
+    status: 403,
+    data: {
+      error: '当前等级容量已满',
+      reason: 'quotaExceeded',
+      kind: violation.kind,
+      limit: violation.limit,
+    },
+  };
 }
 
 function clientIpOf(request) {
@@ -1961,6 +2056,8 @@ async function handleAuth(method, url, request, env, body, ctx) {
     if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
     const since = Number.parseInt(b.since == null ? '0' : String(b.since), 10);
     const sinceN = Number.isFinite(since) ? since : 0;
+    const capViolation = syncCollectionCapViolation(user, accountQuotaTier(user), b.ops);
+    if (capViolation) return quotaCapError(capViolation);
     const changed = applySyncOps(user, b.ops);
     if (changed) await writeUser(env, user);
     const state = publicSyncState(user, sinceN);
@@ -1983,7 +2080,10 @@ async function handleAuth(method, url, request, env, body, ctx) {
 
   if (path === '/api/me/migrate' && method === 'POST') {
     if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
-    if (b.mode === 'replace') {
+    const migrateMode = b.mode === 'replace' ? 'replace' : 'merge';
+    const migrateViolation = snapshotCollectionCapViolation(user, accountQuotaTier(user), b.snapshot, migrateMode);
+    if (migrateViolation) return quotaCapError(migrateViolation);
+    if (migrateMode === 'replace') {
       user.entries = {};
     }
     applySnapshot(user, b.snapshot);
