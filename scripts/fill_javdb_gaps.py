@@ -326,8 +326,9 @@ def main():
         g = score_gap(it)
         if g > 0:
             targets.append((g, int(it.get("added_at") or 0), it, 1 if get_cover_vid(it) else 0))
-    # Known video ids first (cheap detail fetch); then highest missing-field weight.
-    targets.sort(key=lambda x: (-x[3], -x[0], -x[1], str(x[2].get("code") or "")))
+    # Highest missing-field weight first (new/fallback items get enriched early);
+    # known cover video ids break ties because they avoid an extra search request.
+    targets.sort(key=lambda x: (-x[0], -x[1], -x[3], str(x[2].get("code") or "")))
     fetched = 0
     cached_hits = 0
     blocked = 0
@@ -378,7 +379,7 @@ def main():
             if not html or len(html) < 5000:
                 blocked += 1
                 stats["_fetch_failed"] = stats.get("_fetch_failed", 0) + 1
-                if blocked >= 4:
+                if blocked >= 25:
                     break
                 time.sleep(args.gap)
                 continue
