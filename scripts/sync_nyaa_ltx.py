@@ -624,6 +624,7 @@ def apply_to_catalogue(cache: dict, opener, args, movies: dict):
         size_bytes = parse_size(r.get("sizeText") or "")
         for it in pending_by_code[code]:
             it["link"] = magnet
+            it["hasLink"] = True
             it["linkType"] = "magnet"
             it["links"] = [magnet]
             it["size"] = size_bytes

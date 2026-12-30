@@ -283,6 +283,7 @@ def finalize_new_item(code: str, item: dict) -> dict:
         item["link"] = ""
         item["linkType"] = ""
         item["pending"] = True
+    item["hasLink"] = bool(links or item.get("resources"))
     item["size"] = parse_int(item.get("size"), 0)
     item["votes"] = parse_int(item.get("votes"), 0)
     item["score"] = parse_float(item.get("score")) or 0.0

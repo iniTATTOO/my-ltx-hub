@@ -333,6 +333,9 @@ def main():
                     it = by[cu]
                     if fill_existing(it, si, stats):
                         changed_any = True
+                    if links_of(it) and not it.get("hasLink"):
+                        it["hasLink"] = True
+                        changed_any = True
                     if not src_def.get("metadata_only") and not links_of(it):
                         gained = []
                         for l in links_of(si):
@@ -344,6 +347,7 @@ def main():
                         if gained:
                             it["links"] = gained
                             it["link"] = gained[0]
+                            it["hasLink"] = True
                             it["linkType"] = link_type(gained[0])
                             if not it.get("size"):
                                 it["size"] = int(si.get("size") or ed2k_size(gained[0]) or 0)
@@ -390,6 +394,7 @@ def main():
                     "date": si.get("date") or "",
                     "director": si.get("director") or "",
                     "genres": normalize_genres(si.get("genres") or [], genre_rev),
+                    "hasLink": bool(kept),
                     "likers": int(si.get("likers") or 0),
                     "link": kept[0] if kept else "",
                     "linkPending": bool(is_pending),

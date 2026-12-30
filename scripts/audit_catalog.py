@@ -86,6 +86,8 @@ def main() -> int:
         if not link:
             fail("missing_link", code, "entry has no download link")
             continue
+        if not it.get("hasLink"):
+            fail("missing_hasLink", code, "linked entry is missing hasLink flag")
         ftype, fsize, fhash = fingerprint(link)
         if not ftype:
             fail("bad_link", code, link[:100])

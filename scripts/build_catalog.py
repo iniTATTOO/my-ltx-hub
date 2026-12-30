@@ -158,6 +158,10 @@ def slim_item(item: dict) -> dict:
         if r.get("pending"):
             out["linkPending"] = True
 
+    # The public frontend decides whether to render copy actions from hasLink
+    # after the raw link is stripped from the response. Keep it derived from
+    # the actual link data so mirror/backfill paths cannot hide valid links.
+    out["hasLink"] = bool(out.get("link") or out.get("resources"))
     return out
 
 

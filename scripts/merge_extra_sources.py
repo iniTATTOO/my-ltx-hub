@@ -111,6 +111,7 @@ def finalize_links(item) -> None:
     item["pending_links"] = pending_links
     link, link_type = pick_link(links, pending_links)
     item["link"] = link
+    item["hasLink"] = bool(link)
     item["linkType"] = link_type
     item["size"] = ed2k_size(link)
     effective = [x for x in links if x not in set(pending_links)] or links
@@ -212,6 +213,7 @@ def csv_to_item(row: dict) -> dict:
         "date": date,
         "director": (row.get("director") or "").strip(),
         "genres": [],
+        "hasLink": bool(link),
         "likers": 0,
         "link": link,
         "linkPending": not links,
@@ -317,6 +319,8 @@ def main():
     # Codes must stay unique.
     codes = [x["code"] for x in merged]
     assert len(codes) == len(set(codes)), "duplicate code after merge"
+    for x in merged:
+        x["hasLink"] = bool(x.get("link") or x.get("links") or x.get("resources"))
 
     # ---- top-level fields -------------------------------------------------
     # genres: big dictionary from LargeFace + self-labels for extra tokens

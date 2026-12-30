@@ -49,6 +49,7 @@ def public_item(item):
             out.pop("resources", None)
     else:
         out.pop("resources", None)
+    out["hasLink"] = bool(item.get("link") or item.get("links") or item.get("resources"))
     return out
 
 
