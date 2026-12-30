@@ -448,20 +448,108 @@ function commentUid(client) {
   return 'u_' + ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(2, '0')).slice(0, 10);
 }
 
-function commentPublic(v, client) {
-  const liked = Array.isArray(v.liked) ? v.liked : [];
+function normalizeCommentLiker(raw) {
+  const s = String(raw == null ? '' : raw).slice(0, 200);
+  if (!s) return '';
+  if (s.startsWith('u:') || s.startsWith('c:')) return s;
+  return 'c:' + s;
+}
+
+function normalizeCommentLikers(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const x of Array.isArray(raw) ? raw : []) {
+    const k = normalizeCommentLiker(x);
+    if (k && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
+
+function commentLikerKey(client, authUid) {
+  if (authUid) return 'u:' + authUid;
+  const c = str(client, 128);
+  return c ? 'c:' + c : '';
+}
+
+function commentHasLiked(likers, client, authUid) {
+  const accountKey = commentLikerKey(client, authUid);
+  if (accountKey && likers.indexOf(accountKey) !== -1) return true;
+  const clientKey = commentLikerKey(client, '');
+  return !!(clientKey && likers.indexOf(clientKey) !== -1);
+}
+
+function commentBodyLength(text) {
+  return Array.from(String(text || '').trim()).length;
+}
+
+function commentScoreDay(ts) {
+  const n = typeof ts === 'number' ? ts : Date.parse(ts);
+  return new Date((Number.isFinite(n) ? n : Date.now()) + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+function commentAuthorLevel(user) {
+  return user ? quotaTierForScore(user.contribution && user.contribution.score) : 1;
+}
+
+async function adjustCommentAuthorScore(env, uid, delta) {
+  if (!uid || !delta) return null;
+  const user = await readUser(env, uid);
+  if (!user) return null;
+  user.contribution = user.contribution && typeof user.contribution === 'object' ? user.contribution : {};
+  const score = Number(user.contribution.score) || 0;
+  user.contribution.score = Math.max(0, Math.round((score + delta) * 10) / 10);
+  await writeUser(env, user);
+  return user;
+}
+
+async function claimCommentScoreSlot(env, item) {
+  const KV = env && env.LTX_KV;
+  if (!KV || !item || !item.authorUid || !item.code) return false;
+  const key = 'comment-score:' + item.authorUid + ':' + commentScoreDay(item.created_at);
+  let ledger = await KV.get(key, 'json');
+  if (!ledger || typeof ledger !== 'object') ledger = {};
+  if (!ledger.works || typeof ledger.works !== 'object') ledger.works = {};
+  if (ledger.works[item.code] === item.id) return true;
+  if (ledger.works[item.code] || (Number(ledger.count) || 0) >= 10) return false;
+  ledger.works[item.code] = item.id;
+  ledger.count = (Number(ledger.count) || 0) + 1;
+  await KV.put(key, JSON.stringify(ledger));
+  return true;
+}
+
+async function releaseCommentScoreSlot(env, item) {
+  const KV = env && env.LTX_KV;
+  if (!KV || !item || !item.authorUid || !item.code) return;
+  const key = 'comment-score:' + item.authorUid + ':' + commentScoreDay(item.created_at);
+  const ledger = await KV.get(key, 'json');
+  if (!ledger || !ledger.works || ledger.works[item.code] !== item.id) return;
+  delete ledger.works[item.code];
+  ledger.count = Math.max(0, (Number(ledger.count) || 0) - 1);
+  if (!ledger.count && !Object.keys(ledger.works).length) await KV.delete(key);
+  else await KV.put(key, JSON.stringify(ledger));
+}
+
+function commentPublic(v, client, authUid, author) {
+  const liked = normalizeCommentLikers(v.liked);
   const ts = typeof v.created_at === 'number' ? v.created_at : (Number.isFinite(Date.parse(v.created_at)) ? Date.parse(v.created_at) : Date.now());
+  const hasAuthor = !!(v.authorUid && author);
+  const ownByAccount = !!(authUid && v.authorUid && v.authorUid === authUid);
+  const ownByClient = !!(!v.authorUid && client && v.client === client);
   const out = {
     id: v.id,
-    uid: v.uid || commentUid(v.client || ''),
-    authorLevel: Number.isFinite(Number(v.authorLevel)) ? Number(v.authorLevel) : 1,
+    uid: v.authorUid || v.uid || commentUid(v.client || ''),
+    authorLevel: hasAuthor ? commentAuthorLevel(author) : (Number.isFinite(Number(v.authorLevel)) ? Number(v.authorLevel) : 1),
     body: v.body,
     created_at: ts,
-    mine: client ? v.client === client : false,
+    mine: ownByAccount || ownByClient,
     likes: liked.length,
-    liked: client ? liked.indexOf(client) !== -1 : false,
+    liked: commentHasLiked(liked, client, authUid),
   };
-  if (v.authorName) out.authorName = v.authorName;
+  const authorName = hasAuthor ? String(author.displayName || '') : String(v.authorName || '');
+  if (authorName) out.authorName = authorName;
   return out;
 }
 
@@ -473,6 +561,12 @@ function commentCode(raw) {
 
 async function handleComments(method, url, request, env, body) {
   const KV = env && env.LTX_KV;
+  let authNow = null;
+  try {
+    authNow = await authUser(request, env);
+  } catch (_) {}
+  const account = authNow && authNow.user ? authNow.user : null;
+  const accountUid = account ? account.uid : '';
   if (url.pathname === '/api/comments' && method === 'GET') {
     const code = commentCode(url.searchParams.get('code') || url.searchParams.get('movie') || '');
     const client = str(url.searchParams.get('client'), 128);
@@ -480,7 +574,11 @@ async function handleComments(method, url, request, env, body) {
     if (!KV) return { status: 200, data: { items: [] } };
     const items = await listItems(KV, 'comment:' + code + ':');
     items.sort((a, b) => Number(b.id) - Number(a.id));
-    const out = items.map((v) => commentPublic(v, client));
+    const authors = new Map();
+    for (const v of items) {
+      if (v.authorUid && !authors.has(v.authorUid)) authors.set(v.authorUid, await readUser(env, v.authorUid));
+    }
+    const out = items.map((v) => commentPublic(v, client, accountUid, authors.get(v.authorUid) || null));
     return { status: 200, data: { items: out } };
   }
   if (url.pathname === '/api/comments' && method === 'POST') {
@@ -499,7 +597,21 @@ async function handleComments(method, url, request, env, body) {
     }
     if (!KV) {
       const id = Date.now();
-      return { status: 200, data: commentPublic({ id, uid: commentUid(client), code, authorLevel: 1, body: text, client, liked: [], likes: 0, created_at: id }, client) };
+      const item = {
+        id,
+        uid: account ? account.uid : commentUid(client),
+        authorUid: account ? account.uid : '',
+        authorName: account ? String(account.displayName || '') : '',
+        code,
+        authorLevel: commentAuthorLevel(account),
+        body: text,
+        client,
+        liked: [],
+        scoredLikers: [],
+        likes: 0,
+        created_at: id,
+      };
+      return { status: 200, data: commentPublic(item, client, accountUid, account) };
     }
     const last = await KV.get('cooldown:' + client);
     if (last) {
@@ -509,19 +621,22 @@ async function handleComments(method, url, request, env, body) {
     const id = Date.now();
     const item = {
       id,
-      uid: commentUid(client),
+      uid: account ? account.uid : commentUid(client),
+      authorUid: account ? account.uid : '',
+      authorName: account ? String(account.displayName || '') : '',
       code,
-      authorLevel: 1,
+      authorLevel: commentAuthorLevel(account),
       body: text,
       client,
       liked: [],
+      scoredLikers: [],
       likes: 0,
       created_at: Date.now(),
     };
     await KV.put('comment:' + code + ':' + id, JSON.stringify(item));
     await KV.put('idx:comment:' + id, 'comment:' + code + ':' + id);
     await KV.put('cooldown:' + client, String(Date.now()), { expirationTtl: 120 });
-    return { status: 200, data: commentPublic(item, client) };
+    return { status: 200, data: commentPublic(item, client, accountUid, account) };
   }
   if (url.pathname === '/api/comments/like' && method === 'POST') {
     const b = body || {};
@@ -533,17 +648,60 @@ async function handleComments(method, url, request, env, body) {
     if (!fullKey) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     const item = await KV.get(fullKey, 'json');
     if (!item) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
-    if (b.like && item.client && item.client === client) {
+    const authorUid = String(item.authorUid || '');
+    if (b.like && ((authorUid && accountUid && authorUid === accountUid) || (item.client && item.client === client))) {
       return { status: 403, data: { error: '不能给自己点赞', reason: 'own' } };
     }
-    const liked = Array.isArray(item.liked) ? item.liked.slice() : [];
-    const i = liked.indexOf(client);
-    if (b.like && i === -1) liked.push(client);
-    if (!b.like && i !== -1) liked.splice(i, 1);
+    const liked = normalizeCommentLikers(item.liked);
+    const scored = normalizeCommentLikers(item.scoredLikers);
+    const clientKey = commentLikerKey(client, '');
+    const accountKey = commentLikerKey(client, accountUid);
+    let added = false;
+    if (b.like) {
+      if (accountUid) {
+        if (liked.indexOf(accountKey) === -1) {
+          const gi = liked.indexOf(clientKey);
+          if (gi !== -1) {
+            liked[gi] = accountKey;
+            const si = scored.indexOf(clientKey);
+            if (si !== -1) scored[si] = accountKey;
+          } else {
+            liked.push(accountKey);
+            added = true;
+          }
+        }
+      } else if (liked.indexOf(clientKey) === -1) {
+        liked.push(clientKey);
+        added = true;
+      }
+    } else {
+      const targets = accountUid ? [accountKey, clientKey] : [clientKey];
+      for (const key of targets) {
+        const li = liked.indexOf(key);
+        if (li !== -1) liked.splice(li, 1);
+        const si = scored.indexOf(key);
+        if (si !== -1) {
+          scored.splice(si, 1);
+          if (authorUid) await adjustCommentAuthorScore(env, authorUid, -0.5);
+        }
+      }
+    }
+    if (added && authorUid && commentBodyLength(item.body) >= 15 && scored.length < 100) {
+      const newKey = accountKey || clientKey;
+      if (liked.indexOf(newKey) !== -1 && scored.indexOf(newKey) === -1) {
+        const author = await readUser(env, authorUid);
+        if (author && (await claimCommentScoreSlot(env, item))) {
+          scored.push(newKey);
+          const updated = await adjustCommentAuthorScore(env, authorUid, 0.5);
+          if (!updated) scored.pop();
+        }
+      }
+    }
     item.liked = liked;
+    item.scoredLikers = scored;
     item.likes = liked.length;
     await KV.put(fullKey, JSON.stringify(item));
-    return { status: 200, data: { id: item.id, likes: item.likes, liked: liked.indexOf(client) !== -1 } };
+    return { status: 200, data: { id: item.id, likes: item.likes, liked: commentHasLiked(liked, client, accountUid) } };
   }
   if (url.pathname === '/api/comments/delete' && method === 'POST') {
     const b = body || {};
@@ -561,6 +719,12 @@ async function handleComments(method, url, request, env, body) {
     if (!fullKey) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
     const item = await KV.get(fullKey, 'json');
     if (!item) return { status: 404, data: { error: '评论不存在或已删除', reason: 'gone' } };
+    const authorUid = String(item.authorUid || '');
+    if (authorUid) {
+      const scored = normalizeCommentLikers(item.scoredLikers);
+      if (scored.length) await adjustCommentAuthorScore(env, authorUid, -scored.length * 0.5);
+      await releaseCommentScoreSlot(env, item);
+    }
     await KV.delete(fullKey);
     await KV.delete(idxKey);
     return { status: 200, data: { deleted: true, id: item.id } };
