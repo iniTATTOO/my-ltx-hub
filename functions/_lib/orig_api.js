@@ -1358,6 +1358,66 @@ function applySnapshot(user, snapshot) {
   }
 }
 
+const CLAIM_DAILY_LIMIT = 60;
+
+function clientIpOf(request) {
+  const h = request && request.headers;
+  if (!h) return 'local';
+  const cf = h.get('CF-Connecting-IP');
+  if (cf) return String(cf).trim();
+  const xff = h.get('X-Forwarded-For');
+  if (xff) return String(xff).split(',')[0].trim();
+  const xr = h.get('X-Real-IP');
+  if (xr) return String(xr).trim();
+  return 'local';
+}
+
+function quotaDayInfo(nowMs) {
+  const t = nowMs + 8 * 3600 * 1000;
+  const d = new Date(t);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth();
+  const dd = d.getUTCDate();
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = y + '-' + pad(m + 1) + '-' + pad(dd);
+  const resetAt = Date.UTC(y, m, dd + 1, 0, 0, 0) - 8 * 3600 * 1000;
+  return { day, resetAt };
+}
+
+async function readQuotaState(request, env) {
+  const now = Date.now();
+  const { day, resetAt } = quotaDayInfo(now);
+  const ip = clientIpOf(request);
+  const key = 'claimq:' + day + ':' + ip;
+  let codes = [];
+  const KV = env && env.LTX_KV;
+  if (KV) {
+    try {
+      const raw = await KV.get(key, 'json');
+      if (Array.isArray(raw)) codes = raw.filter((x) => typeof x === 'string');
+      else if (raw && Array.isArray(raw.codes)) codes = raw.codes.filter((x) => typeof x === 'string');
+    } catch (_) {}
+  }
+  return { key, day, resetAt, ip, codes };
+}
+
+function quotaPublic(state, used) {
+  const n = Number(used) || 0;
+  return {
+    tier: 0,
+    used: n,
+    limit: CLAIM_DAILY_LIMIT,
+    remaining: Math.max(0, CLAIM_DAILY_LIMIT - n),
+    day: state.day,
+    resetAt: state.resetAt,
+  };
+}
+
+async function currentQuota(request, env) {
+  const st = await readQuotaState(request, env);
+  return quotaPublic(st, st.codes.length);
+}
+
 async function handleAuth(method, url, request, env, body, ctx) {
   const path = url.pathname;
   if (!(path.indexOf('/api/auth/') === 0 || path.indexOf('/api/me/') === 0)) return null;
@@ -1379,10 +1439,8 @@ async function handleAuth(method, url, request, env, body, ctx) {
         status: 200,
         data: {
           authenticated: false,
+          resourceQuota: await currentQuota(request, env),
           turnstileSitekey: '',
-          contribution: { score: 0, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, checkedInToday: false },
-          sessions: [],
-          resourceQuota: null,
         },
       };
     }
@@ -1444,7 +1502,7 @@ async function handleAuth(method, url, request, env, body, ctx) {
         recoveryRotatedAt: Number(user.recoveryRotatedAt) || 0,
         sessions,
         contribution: contributionOf(user, today),
-        resourceQuota: null,
+        resourceQuota: await currentQuota(request, env),
       },
     };
   }
@@ -1798,8 +1856,15 @@ async function dispatch(method, url, request, env, body, ctx) {
     try {
       catalog = await loadCatalog(env, request);
     } catch (_) {}
+    const KV = env && env.LTX_KV;
     const items = Array.isArray(body && body.items) ? body.items : [];
+    const qstate = await readQuotaState(request, env);
+    const claimed = qstate.codes.slice();
+    const claimedSet = new Set(claimed);
     const results = [];
+    const newlyClaimed = [];
+    let requestedNew = 0;
+    let exceeded = false;
     for (const reqItem of items.slice(0, 200)) {
       const code = str(reqItem && reqItem.code, 64).toUpperCase();
       const rid =
@@ -1822,11 +1887,42 @@ async function dispatch(method, url, request, env, body, ctx) {
         }
       }
       if (!link) continue;
+      if (!claimedSet.has(code)) {
+        requestedNew += 1;
+        if (claimed.length >= CLAIM_DAILY_LIMIT) {
+          exceeded = true;
+          continue;
+        }
+        claimed.push(code);
+        claimedSet.add(code);
+        newlyClaimed.push(code);
+      }
       const row = { code, link };
       if (outRid !== null) row.resourceId = outRid;
       results.push(row);
     }
-    return { status: 200, data: { results, newlyClaimed: [] } };
+    if (newlyClaimed.length && KV) {
+      try {
+        await KV.put(qstate.key, JSON.stringify(claimed), { expirationTtl: 172800 });
+      } catch (_) {}
+    }
+    const quota = quotaPublic(qstate, claimed.length);
+    if (exceeded) {
+      return {
+        status: 429,
+        data: {
+          error: '今日下载额度已用完',
+          reason: 'dailyQuotaExceeded',
+          quota: Object.assign({}, quota, { requested: requestedNew }),
+          results,
+        },
+      };
+    }
+    let releaseToken = '';
+    try {
+      releaseToken = 'rt_' + b64u(enc(JSON.stringify({ d: qstate.day, c: newlyClaimed, e: Date.now() + 3600 * 1000 })));
+    } catch (_) {}
+    return { status: 200, data: { results, newlyClaimed, releaseToken, quota } };
   }
 
   if (path === '/api/status' && method === 'GET') {
