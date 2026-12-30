@@ -32,10 +32,51 @@ body::-webkit-scrollbar{width:0;height:0}
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&embed) parent.postMessage('v2prefs-close','*'); });
   var trig=document.querySelector('.prefs>.trigger');
   if(trig) trig.addEventListener('click',function(e){ e.preventDefault(); if(embed) parent.postMessage('v2prefs-close','*'); });
-  var KEY='v2.prefs';
-  var DEF={theme:'dark',cover:'portrait',layout:'waterfall',dmmCover:false,pureCover:false,origTitle:false,autoTranslate:true,addedTime:true,detailLinks:true,subtitleBadge:true,hideDownloaded:false,hideFavorites:false,unfavAfterDownload:false,shortEd2k:false};
+  var PREF_KEY='ltx.prefs',THEME_KEY='ltx.theme',KEY='v2.prefs';
+  var DEF={theme:'dark',cover:'portrait',layout:'waterfall',dmmCover:false,pureCover:false,origTitle:false,autoTranslate:true,addedTime:true,detailLinks:true,subtitleBadge:true,hideDownloaded:false,hideFavorites:false,unfavAfterDownload:false,shortEd2k:true};
+  var ORIG_DEF={cleanNames:true,removeWantedOnDownload:false,askResourceOnDownload:true,downloadSubtitle:false,originalTitle:false,showAdded:true,showDetail:true,showSubtitle:true,hideDownloaded:false,hideWanted:false,dmmCover:false,cleanCover:false,browseMode:'waterfall',coverMode:'portrait'};
   var P={}; for(var k in DEF) P[k]=DEF[k];
-  try{var sv=JSON.parse(localStorage.getItem(KEY)||'{}'); for(var k2 in sv) if(k2 in P) P[k2]=sv[k2];}catch(e){}
+  var legacy=null; try{legacy=JSON.parse(localStorage.getItem(KEY)||'null');}catch(e){}
+  if(legacy && (typeof legacy!=='object'||Array.isArray(legacy))) legacy=null;
+  if(legacy){for(var k2 in legacy) if(k2 in P) P[k2]=legacy[k2];}
+  var orig=null; try{orig=JSON.parse(localStorage.getItem(PREF_KEY)||'null');}catch(e){}
+  if(orig && (typeof orig!=='object'||Array.isArray(orig))) orig=null;
+  if(!orig && legacy){
+    orig={}; for(var od in ORIG_DEF) orig[od]=ORIG_DEF[od];
+    if(typeof legacy.shortEd2k==='boolean') orig.cleanNames=legacy.shortEd2k;
+    if(typeof legacy.unfavAfterDownload==='boolean') orig.removeWantedOnDownload=legacy.unfavAfterDownload;
+    if(typeof legacy.origTitle==='boolean') orig.originalTitle=legacy.origTitle;
+    if(typeof legacy.addedTime==='boolean') orig.showAdded=legacy.addedTime;
+    if(typeof legacy.detailLinks==='boolean') orig.showDetail=legacy.detailLinks;
+    if(typeof legacy.subtitleBadge==='boolean') orig.showSubtitle=legacy.subtitleBadge;
+    if(typeof legacy.hideDownloaded==='boolean') orig.hideDownloaded=legacy.hideDownloaded;
+    if(typeof legacy.hideFavorites==='boolean') orig.hideWanted=legacy.hideFavorites;
+    if(typeof legacy.dmmCover==='boolean') orig.dmmCover=legacy.dmmCover;
+    if(typeof legacy.pureCover==='boolean') orig.cleanCover=legacy.pureCover;
+    if(legacy.layout==='paged'||legacy.layout==='pagination') orig.browseMode='pagination';
+    if(legacy.cover==='landscape') orig.coverMode='landscape';
+    try{localStorage.setItem(PREF_KEY,JSON.stringify(orig));}catch(e){}
+  }
+  if(orig){
+    if(typeof orig.cleanNames==='boolean') P.shortEd2k=orig.cleanNames;
+    if(typeof orig.removeWantedOnDownload==='boolean') P.unfavAfterDownload=orig.removeWantedOnDownload;
+    if(typeof orig.originalTitle==='boolean') P.origTitle=orig.originalTitle;
+    if(typeof orig.showAdded==='boolean') P.addedTime=orig.showAdded;
+    if(typeof orig.showDetail==='boolean') P.detailLinks=orig.showDetail;
+    if(typeof orig.showSubtitle==='boolean') P.subtitleBadge=orig.showSubtitle;
+    if(typeof orig.hideDownloaded==='boolean') P.hideDownloaded=orig.hideDownloaded;
+    if(typeof orig.hideWanted==='boolean') P.hideFavorites=orig.hideWanted;
+    if(typeof orig.dmmCover==='boolean') P.dmmCover=orig.dmmCover;
+    if(typeof orig.cleanCover==='boolean') P.pureCover=orig.cleanCover;
+    if(orig.browseMode==='pagination'||orig.browseMode==='waterfall') P.layout=orig.browseMode==='pagination'?'paged':'waterfall';
+    if(orig.coverMode==='landscape'||orig.coverMode==='portrait') P.cover=orig.coverMode;
+  }
+  var th=null; try{th=localStorage.getItem(THEME_KEY);}catch(e){}
+  if(th!=='dark'&&th!=='light'&&th!=='system'){
+    th=(legacy && (legacy.theme==='dark'||legacy.theme==='light'||legacy.theme==='system'))?legacy.theme:null;
+    if(th){try{localStorage.setItem(THEME_KEY,th);}catch(e){}}
+  }
+  if(th) P.theme=th;
   function T(b){return (b.textContent||'').replace(/\s+/g,' ').trim();}
   var GRP={theme:{'深色':'dark','浅色':'light','系统':'system'},cover:{'竖图':'portrait','横图':'landscape'},layout:{'瀑布流':'waterfall','分页':'paged'}};
   var CH={'DMM 封面':'dmmCover','纯净封面':'pureCover','原标题':'origTitle','自动翻译':'autoTranslate','入库时间':'addedTime','详情链接':'detailLinks','字幕标识':'subtitleBadge','隐藏已下载':'hideDownloaded','隐藏收藏':'hideFavorites','下载后移除收藏':'unfavAfterDownload'};
@@ -59,7 +100,29 @@ body::-webkit-scrollbar{width:0;height:0}
     if(input) input.checked=!!P.shortEd2k;
   }
   function emit(){try{parent.postMessage({type:'v2prefs',prefs:P},'*');}catch(e){}}
-  function save(){try{localStorage.setItem(KEY,JSON.stringify(P));}catch(e){} emit();}
+  function save(){
+    P.theme=(P.theme==='light'||P.theme==='system')?P.theme:'dark';
+    var base=null; try{base=JSON.parse(localStorage.getItem(PREF_KEY)||'null');}catch(e){}
+    if(!base || typeof base!=='object' || Array.isArray(base)) base={};
+    var o={}; for(var bk in base) o[bk]=base[bk];
+    for(var od in ORIG_DEF) if(!Object.prototype.hasOwnProperty.call(o,od)) o[od]=ORIG_DEF[od];
+    o.cleanNames=!!P.shortEd2k;
+    o.removeWantedOnDownload=!!P.unfavAfterDownload;
+    o.originalTitle=!!P.origTitle;
+    o.showAdded=!!P.addedTime;
+    o.showDetail=!!P.detailLinks;
+    o.showSubtitle=!!P.subtitleBadge;
+    o.hideDownloaded=!!P.hideDownloaded;
+    o.hideWanted=!!P.hideFavorites;
+    o.dmmCover=!!P.dmmCover;
+    o.cleanCover=!!P.pureCover;
+    o.browseMode=P.layout==='paged'?'pagination':'waterfall';
+    o.coverMode=P.cover==='landscape'?'landscape':'portrait';
+    try{localStorage.setItem(PREF_KEY,JSON.stringify(o));}catch(e){}
+    try{localStorage.setItem(THEME_KEY,P.theme);}catch(e){}
+    try{localStorage.setItem(KEY,JSON.stringify(P));}catch(e){}
+    emit();
+  }
   bs.forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation(); var t=T(b);
     for(var g in GRP){if(GRP[g][t]){ if(P[g]!==GRP[g][t]){P[g]=GRP[g][t]; save(); paint();} return; }}
     if(CH[t]){P[CH[t]]=!P[CH[t]]; save(); paint(); return;}
