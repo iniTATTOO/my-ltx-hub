@@ -16,6 +16,19 @@ import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem, loadPu
 const PROTOCOL = 'ltx-api-response-v1';
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const SID_KEY = 'ltx.transport.v1:';
+// Static P-256 key used to derive per-session AES keys from the compact
+// self-contained sid (clientPub[65] + salt[16] + expirySec[4] = 85 bytes ->
+// 114 base64url chars, fitting the bin-v2 128-byte header limit).
+const SERVER_PRIVATE_JWK = {
+  key_ops: ['deriveBits'],
+  ext: true,
+  kty: 'EC',
+  x: 'RriLslbx93bR7sTk6XFzi5Dee_ISc_y4b-eUlLuoa_Y',
+  y: 'j2NrQ3DFUUySA7QRqtpEjjYzAa5AdReZUIcmdzHGjDk',
+  crv: 'P-256',
+  d: 'woPtW9OCuWh3PcRS3juK-wei2zQZPQHm8S_IAYOPw3s',
+};
+const SERVER_PUBLIC_B64 = 'BEa4i7JW8fd20e7E5Olxc4uQ3nvyEnP8uG_nlJS7qGv2j2NrQ3DFUUySA7QRqtpEjjYzAa5AdReZUIcmdzHGjDk';
 const SESSION_MEM = new Map();
 const SESSION_CACHE = new Map();
 const CATALOG_RESPONSE_MODES = ['page', 'similar', 'downloadedCount'];
@@ -125,19 +138,47 @@ async function readSid(sid, env) {
   const cached = SESSION_CACHE.get(sid);
   if (cached && cached.expiresAt > now + 1000) return cached;
   try {
+    let raw = null;
+    try {
+      raw = ub64u(sid);
+    } catch (_) {
+      raw = null;
+    }
+    // Compact stateless sid: clientPub(65) + salt(16) + expirySec(4, BE).
+    if (raw && raw.length === 85) {
+      const clientPub = raw.subarray(0, 65);
+      const salt = raw.subarray(65, 81);
+      const sec = ((raw[81] << 24) | (raw[82] << 16) | (raw[83] << 8) | raw[84]) >>> 0;
+      const expiresAt = sec * 1000;
+      if (expiresAt <= now + 1000) return null;
+      const serverPrivateKey = await crypto.subtle.importKey(
+        'jwk',
+        SERVER_PRIVATE_JWK,
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        ['deriveBits']
+      );
+      const shared = await computeShared(serverPrivateKey, clientPub);
+      const key = await hkdfAesKey(shared, salt, sid);
+      const out = { key, expiresAt };
+      SESSION_CACHE.set(sid, out);
+      if (SESSION_CACHE.size > 512) {
+        for (const [k, v] of SESSION_CACHE) if (v.expiresAt <= now) SESSION_CACHE.delete(k);
+      }
+      return out;
+    }
+    // Transitional short KV sessions + legacy self-contained sids.
     let obj = null;
-    // Short-lived sids are stored in KV (or the isolate-local fallback map).
-    if (env && env.LTX_KV) {
+    if (env && env.LTX_KV && sid.length <= 64) {
       try {
         const stored = await env.LTX_KV.get(SID_KEY + sid);
         if (stored) obj = JSON.parse(stored);
       } catch (_) {}
     }
     if (!obj) obj = SESSION_MEM.get(sid) || null;
-    // Backward compatibility: legacy self-contained sids (base64url JSON).
-    if (!obj) {
+    if (!obj && raw) {
       try {
-        obj = JSON.parse(new TextDecoder().decode(ub64u(sid)));
+        obj = JSON.parse(new TextDecoder().decode(raw));
       } catch (_) {
         obj = null;
       }
@@ -184,42 +225,21 @@ async function handleCryptoSession(request, env) {
   if (clientPub.length !== 65) return json({ error: 'invalid publicKey' }, 400);
 
   try {
-    const serverPair = await crypto.subtle.generateKey(
-      { name: 'ECDH', namedCurve: 'P-256' },
-      true,
-      ['deriveBits']
-    );
-    const serverPub = new Uint8Array(await crypto.subtle.exportKey('raw', serverPair.publicKey));
-    const serverJwk = await crypto.subtle.exportKey('jwk', serverPair.privateKey);
-    const salt = crypto.getRandomValues(new Uint8Array(32));
+    const salt = crypto.getRandomValues(new Uint8Array(16));
     const expiresAt = Date.now() + SESSION_TTL_MS;
-
-    // Short opaque sid (fits the bin-v2 header limit); the session record is
-    // kept in KV so it survives isolate hops, with an in-memory fallback.
-    const sid = b64u(crypto.getRandomValues(new Uint8Array(16)));
-    const record = {
-      a: b64u(clientPub),
-      b: serverJwk,
-      s: b64u(salt),
-      e: expiresAt,
-    };
-    if (env && env.LTX_KV) {
-      try {
-        await env.LTX_KV.put(SID_KEY + sid, JSON.stringify(record), {
-          expirationTtl: Math.ceil(SESSION_TTL_MS / 1000) + 300,
-        });
-      } catch (_) {}
-    }
-    SESSION_MEM.set(sid, record);
-    if (SESSION_MEM.size > 512) {
-      const first = SESSION_MEM.keys().next().value;
-      if (first !== undefined) SESSION_MEM.delete(first);
-    }
-
+    const payload = new Uint8Array(85);
+    payload.set(clientPub, 0);
+    payload.set(salt, 65);
+    const sec = Math.floor(expiresAt / 1000) >>> 0;
+    payload[81] = (sec >>> 24) & 255;
+    payload[82] = (sec >>> 16) & 255;
+    payload[83] = (sec >>> 8) & 255;
+    payload[84] = sec & 255;
+    const sid = b64u(payload);
     return json({
       v: 1,
       sid,
-      publicKey: b64u(serverPub),
+      publicKey: SERVER_PUBLIC_B64,
       salt: b64u(salt),
       expiresAt,
       capabilities: {
