@@ -574,13 +574,97 @@ async function handleSuggestions(method, url, request, env, body) {
 
 async function handleFeedback(method, url, request, env, body) {
   const KV = env && env.LTX_KV;
+  const summarizeLinkFeedback = (rec, client) => {
+    const counts = {};
+    const reported = [];
+    const seen = new Set();
+    for (const r of (rec && Array.isArray(rec.reports) ? rec.reports : [])) {
+      if (!r || typeof r.link !== 'string' || !r.link || typeof r.client !== 'string') continue;
+      const key = r.client + '\u0000' + r.link;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      counts[r.link] = (counts[r.link] || 0) + 1;
+      if (client && r.client === client && reported.indexOf(r.link) === -1) reported.push(r.link);
+    }
+    return { counts, reported };
+  };
+  const validCode = (c) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(c);
+
+  if (url.pathname === '/api/feedback/link-status' && method === 'GET') {
+    const rawCode = str(url.searchParams.get('code') || url.searchParams.get('movie') || '', 64).toUpperCase();
+    if (!rawCode || !validCode(rawCode)) {
+      return { status: 400, data: { error: '番号格式不对', reason: 'invalidCode' } };
+    }
+    const client = str(url.searchParams.get('client'), 128);
+    let rec = null;
+    if (KV) {
+      try { rec = await KV.get('linkfb:' + rawCode, 'json'); } catch (_) {}
+    }
+    const summary = summarizeLinkFeedback(rec, client);
+    return { status: 200, data: { code: rawCode, counts: summary.counts, reported: summary.reported } };
+  }
+
+  if (url.pathname === '/api/feedback/link-cancel' && method === 'POST') {
+    const b = body || {};
+    const code = str(b.code || b.movie, 64).toUpperCase();
+    if (!code || !validCode(code)) return { status: 400, data: { error: '番号格式不对', reason: 'invalidCode' } };
+    const links = (Array.isArray(b.links) ? b.links : []).filter((x) => typeof x === 'string' && x).slice(0, 20);
+    const client = str(b.client, 128) || 'anon';
+    if (!links.length) return { status: 400, data: { error: '缺少链接', reason: 'invalidLinks' } };
+    let rec = null;
+    if (KV) {
+      try { rec = await KV.get('linkfb:' + code, 'json'); } catch (_) {}
+    }
+    if (!rec || !Array.isArray(rec.reports)) return { status: 404, data: { error: '反馈不存在', reason: 'notFound' } };
+    const drop = new Set(links);
+    const before = rec.reports.length;
+    rec.reports = rec.reports.filter((r) => !(r && r.client === client && drop.has(r.link)));
+    if (rec.reports.length === before) return { status: 404, data: { error: '反馈不存在', reason: 'notFound' } };
+    if (KV) {
+      try { await KV.put('linkfb:' + code, JSON.stringify(rec)); } catch (_) {}
+    }
+    const summary = summarizeLinkFeedback(rec, client);
+    return { status: 200, data: { ok: true, code, counts: summary.counts, reported: summary.reported } };
+  }
+
   if (url.pathname === '/api/feedback' && method === 'POST') {
     const b = body || {};
+    const code = str(b.code || b.movie, 64).toUpperCase();
+    const reason = str(b.reason || b.kind || b.type, 40);
+    const links = (Array.isArray(b.links) ? b.links : []).filter((x) => typeof x === 'string' && x).slice(0, 20);
+    if (reason === 'bad_link' || links.length) {
+      if (!code || !validCode(code)) return { status: 400, data: { error: '番号格式不对', reason: 'invalidCode' } };
+      if (!links.length) return { status: 400, data: { error: '缺少链接', reason: 'invalidLinks' } };
+      let catalog = null;
+      try { catalog = await loadCatalog(env, request); } catch (_) {}
+      if (catalog && !findItem(catalog, code)) {
+        return { status: 404, data: { error: '作品不存在', reason: 'notFound' } };
+      }
+      const client = str(b.client, 128) || 'anon';
+      let rec = null;
+      if (KV) {
+        try { rec = await KV.get('linkfb:' + code, 'json'); } catch (_) {}
+      }
+      if (!rec || !Array.isArray(rec.reports)) rec = { reports: [] };
+      const already = new Set(rec.reports.filter((r) => r && r.client === client).map((r) => r.link));
+      if (links.some((l) => already.has(l))) {
+        const summary = summarizeLinkFeedback(rec, client);
+        return { status: 409, data: { error: '已反馈过该链接异常', reason: 'duplicate', code, counts: summary.counts, reported: summary.reported } };
+      }
+      const now = Date.now();
+      for (const link of links) rec.reports.push({ link, client, ts: now });
+      if (rec.reports.length > 2000) rec.reports = rec.reports.slice(-2000);
+      if (KV) {
+        try { await KV.put('linkfb:' + code, JSON.stringify(rec)); } catch (_) {}
+      }
+      const summary = summarizeLinkFeedback(rec, client);
+      return { status: 200, data: { ok: true, code, counts: summary.counts, reported: summary.reported } };
+    }
     const id = Date.now();
     const item = {
       id,
-      code: str(b.code || b.movie, 64).toUpperCase(),
-      kind: str(b.kind || b.type, 40) || 'feedback',
+      code,
+      kind: str(b.kind || b.type || b.reason, 40) || 'feedback',
       body: str(b.body || b.message || b.content || b.text, 2000),
       contact: str(b.contact, 200),
       client: str(b.client, 128) || 'anon',
@@ -1926,6 +2010,12 @@ async function dispatch(method, url, request, env, body, ctx) {
   }
 
   if (path === '/api/status' && method === 'GET') {
+    const adminToken = env && env.ADMIN_TOKEN;
+    const ah = request.headers.get('Authorization') || '';
+    const provided = /^Bearer\s+/i.test(ah) ? ah.replace(/^Bearer\s+/i, '').trim() : '';
+    if (!adminToken || !provided || provided !== adminToken) {
+      return { status: 401, data: { error: '凭证无效（需 Authorization: Bearer <ADMIN_TOKEN>）' } };
+    }
     let catalog = null;
     try {
       catalog = await loadCatalog(env, request);
