@@ -49,6 +49,7 @@ RE_ORIGIN = re.compile(r'<span[^>]*class="[^"]*origin-title[^"]*"[^>]*>(.*?)</sp
 RE_CODE = re.compile(r"<strong>\s*([A-Z0-9]+-\d+)\s*</strong>")
 RE_ACTOR = re.compile(r'<a class="actor-female"[^>]*>([^<]+)</a>')
 RE_COVER = re.compile(r'<img[^>]+class="[^"]*video-cover[^"]*"[^>]*src="([^"]+)"', re.S)
+RE_BAD_IMG = re.compile(r"(?:logo_|noimage_|now_printing|nowprinting|placeholder|blank\.)", re.I)
 RE_SCORE = re.compile(r"([\d.]+)\s*分")
 RE_VOTES = re.compile(r"由\s*([\d,]+)\s*人評[價价]")
 RE_SEARCH_CARD = re.compile(r'<a href="/v/([A-Za-z0-9]+)"[^>]*>.*?<div class="video-title"><strong>([^<]+)</strong>', re.S)
@@ -166,7 +167,7 @@ def parse_detail(html, vid=""):
         u = htmllib.unescape(cm2.group(1)).strip()
         if u.startswith("//"):
             u = "https:" + u
-        if "logo_" not in u:
+        if u and not RE_BAD_IMG.search(u):
             out["cover"] = u
     if vid:
         out["vid"] = vid
@@ -462,7 +463,7 @@ def apply_fields(item, d, genre_map, stats):
             if KANA.search(str(value)) or not HAN.search(str(value)):
                 return
         if key == "cover":
-            if "logo_" in str(value):
+            if RE_BAD_IMG.search(str(value)):
                 return
             value = proxify(value, 360, 500) or value
         if key == "url":

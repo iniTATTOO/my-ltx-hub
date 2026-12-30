@@ -339,6 +339,8 @@ def fetch_original_item(opener, code: str):
 
 
 def wrap_cover(url: str) -> str:
+    if isinstance(url, str) and re.search(r"(?:logo_|noimage_|now_printing|placeholder|blank\.)", url, re.I):
+        return ""
     if isinstance(url, str) and url.startswith("http"):
         return "/api/img?w=360&h=500&u=" + urllib.parse.quote(url, safe="")
     return url if isinstance(url, str) else ""
