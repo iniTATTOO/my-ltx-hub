@@ -752,6 +752,9 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   // Personalised filters: counts reflect matched set.
   const statusCounts = { all: total, ok: 0, pending: 0 };
   const typeCountsMap = new Map();
+  const actorCountsMap = new Map();
+  const genreCountsMap = new Map();
+  const makerCountsMap = new Map();
   let subCount = 0;
   let soloCount = 0;
   let t98Count = 0;
@@ -764,10 +767,26 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
       statusCounts.ok++;
     }
     if (p.type) typeCountsMap.set(p.type, (typeCountsMap.get(p.type) || 0) + 1);
+    for (const actor of new Set(p.actors)) {
+      actorCountsMap.set(actor, (actorCountsMap.get(actor) || 0) + 1);
+    }
+    for (const genre of new Set(p.genres)) {
+      genreCountsMap.set(genre, (genreCountsMap.get(genre) || 0) + 1);
+    }
+    if (p.maker) makerCountsMap.set(p.maker, (makerCountsMap.get(p.maker) || 0) + 1);
     if (p.hasSub) subCount++;
     if (p.solo) soloCount++;
     if (p.t98) t98Count++;
   }
+  // API queries always include faceted counts, even when metadata=false is
+  // used for lightweight list refreshes.  The SSR firstPage payload is a
+  // special slim shape in the original: top-48 global actorCounts, empty
+  // genreCounts/makerCounts, but still both typeCounts entries.  Heavy actor/
+  // genre/avatar dictionaries remain gated below.
+  const typeCounts = [
+    ['ed2k', typeCountsMap.get('ed2k') || 0],
+    ['magnet', typeCountsMap.get('magnet') || 0],
+  ];
 
   const metadataIncluded = opts.metadataIncluded ?? (rawParams && rawParams.metadata !== false);
   const ssrMeta = !!opts.ssrMeta;
@@ -792,10 +811,10 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     hasPending: catalog.hasPending,
     detailsPending,
     statusCounts,
-    actorCounts: includeMeta ? catalog.actorTotals : [],
-    genreCounts: [],
-    makerCounts: [],
-    typeCounts: includeMeta || ssrMeta ? topCounts(typeCountsMap, 10) : [],
+    actorCounts: ssrMeta ? catalog.actorTotals : [...actorCountsMap.entries()],
+    genreCounts: ssrMeta ? [] : [...genreCountsMap.entries()],
+    makerCounts: ssrMeta ? [] : [...makerCountsMap.entries()],
+    typeCounts,
     subCount,
     soloCount,
     t98Count,
