@@ -696,7 +696,7 @@
     try { favs = window.v2readFavs ? window.v2readFavs() : JSON.parse(localStorage.getItem('ltx.want') || '[]'); } catch (e) {}
     try { actFavs = window.v2readActorFavs ? window.v2readActorFavs() : JSON.parse(localStorage.getItem('v2.actorFavs') || '[]'); } catch (e) {}
     try { actBlocks = window.v2readBlockedActors ? window.v2readBlockedActors() : JSON.parse(localStorage.getItem('v2.actorBlocks') || '[]'); } catch (e) {}
-    try { dismissed = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
+    try { dismissed = window.v2readDismissed ? window.v2readDismissed() : JSON.parse(localStorage.getItem('ltx.dismiss') || '[]'); } catch (e) {}
     if (!Array.isArray(favs)) favs = [];
     if (!Array.isArray(actFavs)) actFavs = [];
     if (!Array.isArray(actBlocks)) actBlocks = [];
@@ -773,7 +773,7 @@
               '<button class="q-btn" data-v-b9c3591b="" type="button" id="v2dpQuickShot">' + iconSvg('eye', 14) + '<span data-v-b9c3591b="">查看截图</span></button>' +
               '<button class="q-btn q-more-toggle" data-v-b9c3591b="" type="button" id="v2dpMoreToggle" aria-expanded="false" aria-label="更多操作">' + iconSvg('more', 15) + '</button>' +
               '<button class="q-btn q-secondary" data-v-b9c3591b="" type="button" id="v2dpQuickSimilar">' + iconSvg('compass', 14) + '<span data-v-b9c3591b="">相似影片</span></button>' +
-              '<button class="q-btn q-secondary q-dismiss" data-v-b9c3591b="" type="button" id="v2dpDismiss" aria-pressed="' + (dismissed.indexOf(code) >= 0 ? 'true' : 'false') + '" title="对 ' + esc(code) + ' 不感兴趣" aria-label="对 ' + esc(code) + ' 不感兴趣">' + iconSvg('ban', 14) + '<span data-v-b9c3591b="">不感兴趣</span></button>' +
+              '<button class="q-btn q-secondary q-dismiss" data-v-b9c3591b="" type="button" id="v2dpDismiss" aria-pressed="' + (dismissed.indexOf(code) >= 0 ? 'true' : 'false') + '" title="' + (dismissed.indexOf(code) >= 0 ? '取消对 ' + esc(code) + ' 的不感兴趣标记' : '对 ' + esc(code) + ' 不感兴趣') + '" aria-label="' + (dismissed.indexOf(code) >= 0 ? '取消对 ' + esc(code) + ' 的不感兴趣标记' : '对 ' + esc(code) + ' 不感兴趣') + '">' + iconSvg('ban', 14) + '<span data-v-b9c3591b="">' + (dismissed.indexOf(code) >= 0 ? '已标记不感兴趣' : '不感兴趣') + '</span></button>' +
               subLink + javdbLink +
             '</div>' +
           '</div>' +
@@ -881,15 +881,25 @@
     });
     var dismissBtn = document.getElementById('v2dpDismiss');
     if (dismissBtn) dismissBtn.addEventListener('click', function () {
-      var arr = [];
-      try { arr = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
-      if (!Array.isArray(arr)) arr = [];
-      var on = arr.indexOf(code) < 0;
-      if (on) arr.push(code); else arr = arr.filter(function (x) { return x !== code; });
-      try { localStorage.setItem('v2.dismissed', JSON.stringify(arr)); } catch (e2) {}
+      var on = false;
+      if (window.v2toggleDismissed) on = window.v2toggleDismissed(code);
+      else {
+        var arr = [];
+        try { arr = JSON.parse(localStorage.getItem('ltx.dismiss') || '[]'); } catch (e) {}
+        if (!Array.isArray(arr)) arr = [];
+        on = arr.indexOf(code) < 0;
+        if (on) arr.push(code); else arr = arr.filter(function (x) { return x !== code; });
+        try { localStorage.setItem('ltx.dismiss', JSON.stringify(arr)); } catch (e2) {}
+      }
       dismissBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
       dismissBtn.classList.toggle('on', on);
-      toast(on ? '已标记不感兴趣' : '已取消不感兴趣');
+      var lab = on ? '已标记不感兴趣' : '不感兴趣';
+      var tip = on ? ('取消对 ' + code + ' 的不感兴趣标记') : ('对 ' + code + ' 不感兴趣');
+      dismissBtn.title = tip;
+      dismissBtn.setAttribute('aria-label', tip);
+      var lbl = dismissBtn.querySelector('span');
+      if (lbl) lbl.textContent = lab;
+      toast(on ? ('已标记为不感兴趣（' + code + '）') : ('已取消不感兴趣（' + code + '）'));
     });
     var fullShotBtn = document.getElementById('v2dpFullShot');
     if (fullShotBtn) fullShotBtn.addEventListener('click', function () {
