@@ -1400,6 +1400,19 @@ async function handleFeedback(method, url, request, env, body) {
     }
     return { counts, reported };
   };
+  const FEEDBACK_BROKEN_GRACE_MS = 72 * 60 * 60 * 1000;
+  const feedbackResourceAddedAt = (item, key) => {
+    const k = typeof key === 'string' ? key : String(key || '');
+    if (!item || typeof item !== 'object' || !k) return 0;
+    const resources = Array.isArray(item.resources) ? item.resources : [];
+    for (const r of resources) {
+      if (r && typeof r === 'object' && (String(r.id || '') === k || String(r.link || '') === k || String(r.linkId || '') === k)) {
+        return Number(r.added_at) || 0;
+      }
+    }
+    if (String(item.linkId || '') === k || String(item.link || '') === k) return Number(item.added_at) || 0;
+    return Number(item.added_at) || 0;
+  };
   const validCode = (c) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(c);
 
   if (url.pathname === '/api/feedback/link-status' && method === 'GET') {
@@ -1456,8 +1469,19 @@ async function handleFeedback(method, url, request, env, body) {
       if (!links.length) return { status: 400, data: { error: '缺少链接', reason: 'invalidLinks' } };
       let catalog = null;
       try { catalog = await loadCatalog(env, request); } catch (_) {}
-      if (catalog && !findItem(catalog, code)) {
+      const hit = catalog ? findItem(catalog, code) : null;
+      if (catalog && !hit) {
         return { status: 404, data: { error: '作品不存在', reason: 'notFound' } };
+      }
+      if (reason === 'bad_link') {
+        const nowMs = Date.now();
+        const tooNew = links.some((linkKey) => {
+          const addedAt = feedbackResourceAddedAt(hit && hit.item, linkKey);
+          return addedAt > 0 && nowMs < addedAt + FEEDBACK_BROKEN_GRACE_MS;
+        });
+        if (tooNew) {
+          return { status: 400, data: { error: '新入库资源需满 72 小时后才可反馈异常', reason: 'tooNew' } };
+        }
       }
       const client = str(b.client, 128) || 'anon';
       let rec = null;
