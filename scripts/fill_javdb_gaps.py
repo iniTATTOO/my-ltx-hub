@@ -48,7 +48,7 @@ RE_CURRENT = re.compile(r'<strong class="current-title">(.*?)</strong>', re.S)
 RE_ORIGIN = re.compile(r'<span[^>]*class="[^"]*origin-title[^"]*"[^>]*>(.*?)</span>', re.S)
 RE_CODE = re.compile(r"<strong>\s*([A-Z0-9]+-\d+)\s*</strong>")
 RE_ACTOR = re.compile(r'<a class="actor-female"[^>]*>([^<]+)</a>')
-RE_COVER = re.compile(r'<img[^>]+(?:class="video-cover"[^>]*src|src)="([^"]+)"', re.S)
+RE_COVER = re.compile(r'<img[^>]+class="[^"]*video-cover[^"]*"[^>]*src="([^"]+)"', re.S)
 RE_SCORE = re.compile(r"([\d.]+)\s*分")
 RE_VOTES = re.compile(r"由\s*([\d,]+)\s*人評[價价]")
 RE_SEARCH_CARD = re.compile(r'<a href="/v/([A-Za-z0-9]+)"[^>]*>.*?<div class="video-title"><strong>([^<]+)</strong>', re.S)
@@ -160,11 +160,14 @@ def parse_detail(html, vid=""):
     if acts:
         out["actors"] = acts
     cm2 = RE_COVER.search(html)
+    if not cm2:
+        cm2 = re.search(r'<img[^>]+src="((?:https?:)?//c\d\.jdbstatic\.com/covers/[^"]+)"', html, re.S)
     if cm2:
         u = htmllib.unescape(cm2.group(1)).strip()
         if u.startswith("//"):
             u = "https:" + u
-        out["cover"] = u
+        if "logo_" not in u:
+            out["cover"] = u
     if vid:
         out["vid"] = vid
         out["url"] = "https://javdb.com/v/" + vid
@@ -459,6 +462,8 @@ def apply_fields(item, d, genre_map, stats):
             if KANA.search(str(value)) or not HAN.search(str(value)):
                 return
         if key == "cover":
+            if "logo_" in str(value):
+                return
             value = proxify(value, 360, 500) or value
         if key == "url":
             value = str(value).strip()
