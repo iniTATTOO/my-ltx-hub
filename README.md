@@ -8,12 +8,13 @@
 
 ## 数据来源与同步管线
 
-本站只收录 **LTX 资源**；新条目必须带有效下载链接，并按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重。
+本站只收录 **LTX 资源**。带链接的新条目按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；带完整标题等元数据的“待确认”作品（`pending` / `linkPending`）也会先入库，后续同步一旦在镜像或每日快照中发现其链接会自动补链并转为已确认。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
 
 | 来源 | 用途 | 方式 |
 | --- | --- | --- |
 | [liqman/ltx-catalogue](https://github.com/liqman/ltx-catalogue) | 每日 LTX 全量目录快照（主数据源） | 拉取 `data/ltx_catalogue.csv`，增量合并、链接按指纹去重 |
 | [ixjx/my-ltx-hub](https://github.com/ixjx/my-ltx-hub)、[DowenAI/jasna-ltx-site](https://github.com/DowenAI/jasna-ltx-site)、[jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site) | 镜像目录（补齐缺失字段/新增链接） | 拉取各自 `data/movies.json`，只补空白字段，新增资源去重 |
+| [xiaoma404/my-ltx-hub](https://github.com/xiaoma404/my-ltx-hub) | 完整目录镜像（含待确认作品的元数据） | 拉取 `data/movies.json`，补齐既有作品空白字段；新增带标题的待确认作品（无链接时 `pending=true`），题材标签映射回官方 `cX=Y` 分类代码，番号按零填充规范化去重 |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
 | `javdb.com` / `javdb570.com` | 补全既有作品的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 详情页 `/v/<vid>` 与搜索 `/search?q=<code>`，仅精确番号匹配、仅填空白字段、限速缓存 |
 | `www.subtitlecat.com` | 补全中文字幕下载链接 | 搜索页 + 字幕页，完整番号匹配且仅接受 zh-CN / zh-TW / chs |

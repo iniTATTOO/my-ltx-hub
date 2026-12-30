@@ -340,7 +340,7 @@ def apply_row(item: dict, row: dict, *, is_new: bool, stats: Counter, code: str 
         item["linkType"] = link_type(primary)
         if is_new or not item.get("size"):
             item["size"] = ed2k_size(primary)
-        if is_new:
+        if is_new or not existing_links:
             item["pending"] = False
             item["linkPending"] = False
             item["missing"] = False

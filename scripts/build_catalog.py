@@ -77,6 +77,21 @@ ITEM_FIELDS = (
 )
 
 GENRE_KEY_RE = re.compile(r"^c\d+=\d+$")
+PLACEHOLDER_ACTORS = {
+    "n", "a", "n/a", "na", "unknown", "未知", "不明", "（未知女优）", "(未知女优)", "未知女优", "-", "—",
+}
+
+
+def valid_actor_name(name) -> bool:
+    """Drop placeholder cast names (N/A, single ASCII letters, unknown)."""
+    s = str(name or "").strip()
+    if not s:
+        return False
+    if s.lower() in PLACEHOLDER_ACTORS:
+        return False
+    if len(s) == 1 and s.isascii() and s.isalpha():
+        return False
+    return True
 
 
 def clean_genres(raw: dict) -> dict:
@@ -135,7 +150,7 @@ def main() -> None:
     genre_counts = Counter()
     for it in items:
         for a in (it.get("actors") or []):
-            if a:
+            if a and valid_actor_name(a):
                 actor_counts[str(a)] += 1
         for g in (it.get("genres") or []):
             if g:

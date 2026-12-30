@@ -7,11 +7,15 @@ Sources (LTX-only catalogue mirrors):
   * ixjx/my-ltx-hub             data/movies.json
   * jiangfenggang/my-ltx-site   data/movies.json
   * xiemoxiaoshaso-arch/ltx-data data/catalog.json (metadata only)
+  * xiaoma404/my-ltx-hub        data/movies.json (full catalogue incl. pending works)
 
 Strategy:
   * only fill EMPTY fields of existing items (never overwrite our links/status);
-  * append new works only when they carry a valid download link, and deduplicate
-    every new resource by ed2k size+md4 or magnet btih;
+  * fill the link of pending (link-less) works as soon as a mirror provides one;
+  * append new works when they carry a valid download link, and deduplicate every
+    new resource by ed2k size+md4 or magnet btih;
+  * mirrors flagged `allow_pending` may also add titled pending works without a
+    link yet (they stay pending/linkPending until a later sync finds a link);
   * use ETag state to avoid re-downloading unchanged mirrors;
   * skip a mirror on network errors without failing the pipeline.
 """
@@ -40,6 +44,7 @@ SOURCES = [
     {"name": "dowen", "url": "https://raw.githubusercontent.com/DowenAI/jasna-ltx-site/main/data/movies.json", "full": True},
     {"name": "jiangfenggang", "url": "https://raw.githubusercontent.com/jiangfenggang/my-ltx-site/main/data/movies.json", "full": True},
     {"name": "xiemo-catalog", "url": "https://raw.githubusercontent.com/xiemoxiaoshaso-arch/ltx-data/main/data/catalog.json", "full": False},
+    {"name": "xiaoma", "url": "https://raw.githubusercontent.com/xiaoma404/my-ltx-hub/main/data/movies.json", "full": True, "allow_pending": True},
 ]
 KANA = re.compile(r"[ぁ-ゟァ-ヿ]")
 HAN = re.compile(r"[一-鿿]")
@@ -102,6 +107,41 @@ def links_of(it):
             l = r.get("link") or r.get("url") or ""
             if valid_link(l) and l not in out:
                 out.append(l.strip())
+    return out
+
+
+def canon_code(code):
+    """Normalise zero-padding variants (JUR-081 == JUR-81) for duplicate checks."""
+    c = str(code or "").strip().upper()
+    m = re.match(r"^(.*?)(\d+)$", c)
+    if not m:
+        return c
+    return m.group(1) + str(int(m.group(2)))
+
+
+def genre_reverse_map(data):
+    """zh/en/ja label -> official cX=Y genre code, from our own genre dictionary."""
+    rev = {}
+    g = data.get("genres") or {}
+    if isinstance(g, dict):
+        for k, v in g.items():
+            if not re.match(r"^c\d+=\d+$", str(k)) or not isinstance(v, list):
+                continue
+            for lab in v:
+                if isinstance(lab, str) and lab.strip():
+                    rev.setdefault(lab.strip().lower(), str(k))
+    return rev
+
+
+def normalize_genres(genres, rev):
+    out = []
+    for g in genres or []:
+        if not isinstance(g, str) or not g.strip():
+            continue
+        g = g.strip()
+        val = rev.get(g.lower()) or g
+        if val not in out:
+            out.append(val)
     return out
 
 
@@ -193,6 +233,8 @@ def main():
     data = json.load(open(DATA, encoding="utf-8-sig"))
     items = data.get("items") or []
     by = {str(x.get("code") or "").upper(): x for x in items}
+    canon_codes = {canon_code(c) for c in by}
+    genre_rev = genre_reverse_map(data)
     used_keys = set()
     for it in items:
         for l in links_of(it):
@@ -241,8 +283,33 @@ def main():
                     continue
                 cu = code.upper()
                 if cu in by:
-                    if fill_existing(by[cu], si, stats):
+                    it = by[cu]
+                    if fill_existing(it, si, stats):
                         changed_any = True
+                    if not links_of(it):
+                        gained = []
+                        for l in links_of(si):
+                            k = link_key(l)
+                            if k and k in used_keys:
+                                continue
+                            if l not in gained:
+                                gained.append(l)
+                        if gained:
+                            it["links"] = gained
+                            it["link"] = gained[0]
+                            it["linkType"] = link_type(gained[0])
+                            if not it.get("size"):
+                                it["size"] = int(si.get("size") or ed2k_size(gained[0]) or 0)
+                            it["pending"] = False
+                            it["linkPending"] = False
+                            it["missing"] = False
+                            it["waiting"] = False
+                            for l in gained:
+                                k = link_key(l)
+                                if k:
+                                    used_keys.add(k)
+                            stats["filled_link"] = stats.get("filled_link", 0) + 1
+                            changed_any = True
                     continue
                 raw_links = links_of(si)
                 kept = []
@@ -252,10 +319,19 @@ def main():
                         continue
                     if l not in kept:
                         kept.append(l)
+                if canon_code(code) in canon_codes:
+                    stats["skipped_alias_codes"] = stats.get("skipped_alias_codes", 0) + 1
+                    continue
+                allow_pending = bool(src_def.get("allow_pending"))
+                title = str(si.get("title") or "").strip()
+                title_zh = str(si.get("title_zh") or "").strip()
                 if not kept:
                     if raw_links:
                         stats["skipped_duplicate_items"] = stats.get("skipped_duplicate_items", 0) + 1
-                    continue
+                        continue
+                    if not allow_pending or not (title or title_zh):
+                        continue
+                is_pending = not kept
                 new = {
                     "actors": list(si.get("actors") or []),
                     "added_at": int(si.get("added_at") or 0),
@@ -263,25 +339,25 @@ def main():
                     "cover": proxify(si.get("cover", ""), 360, 500),
                     "date": si.get("date") or "",
                     "director": si.get("director") or "",
-                    "genres": list(si.get("genres") or []),
+                    "genres": normalize_genres(si.get("genres") or [], genre_rev),
                     "likers": int(si.get("likers") or 0),
-                    "link": kept[0],
-                    "linkPending": False,
-                    "linkType": link_type(kept[0]),
+                    "link": kept[0] if kept else "",
+                    "linkPending": bool(is_pending),
+                    "linkType": link_type(kept[0]) if kept else "",
                     "links": kept,
                     "lists": int(si.get("lists") or 0),
                     "maker": si.get("maker") or "",
                     "missing": False,
-                    "pending": False,
+                    "pending": bool(is_pending),
                     "pending_links": [],
                     "people": int(si.get("people") or 0),
                     "rawScore": si.get("rawScore") if si.get("rawScore") is not None else (si.get("score") if si.get("score") is not None else 0),
                     "score": si.get("score") if si.get("score") is not None else 0,
                     "shot": proxify(si.get("shot", ""), 900, 0),
-                    "size": int(si.get("size") or ed2k_size(kept[0]) or 0),
+                    "size": int(si.get("size") or (ed2k_size(kept[0]) if kept else 0) or 0),
                     "subtitle": si.get("subtitle") or "",
-                    "title": si.get("title") or "",
-                    "title_zh": si.get("title_zh") or "",
+                    "title": title,
+                    "title_zh": title_zh,
                     "url": si.get("url") or "",
                     "votes": int(si.get("votes") or 0),
                     "waiting": bool(si.get("waiting", False)),
@@ -289,11 +365,14 @@ def main():
                 }
                 items.append(new)
                 by[cu] = new
+                canon_codes.add(canon_code(code))
                 for l in kept:
                     k = link_key(l)
                     if k:
                         used_keys.add(k)
                 added += 1
+                if is_pending:
+                    stats["added_pending"] = stats.get("added_pending", 0) + 1
                 changed_any = True
             added_total += added
         # metadata union from every source
