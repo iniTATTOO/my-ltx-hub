@@ -47,9 +47,18 @@
     if (listsN) scoreTip += '；' + listsN + ' 人加入片单';
     var scoreHtml = '<span data-v-3de91808="" class="score" title="' + esc(scoreTip) + '">' + iconSvg('star', 11, true) + '<span data-v-3de91808="" class="sr-only">评分</span>' + esc(score) + '<small data-v-3de91808="">' + esc(fmtVotes(votes)) + (votes ? '<span data-v-3de91808="" class="sr-only"> (' + votes + ' 人评价)</span>' : '') + '</small></span>';
     var tags = '';
+    var actFavs = {}, actBlocks = {};
+    try { (window.v2readActorFavs ? window.v2readActorFavs() : []).forEach(function (n) { actFavs[n] = 1; }); } catch (e) {}
+    try { (window.v2readBlockedActors ? window.v2readBlockedActors() : []).forEach(function (n) { actBlocks[n] = 1; }); } catch (e) {}
     for (var ai = 0; ai < actors.length; ai++) {
       var a = esc(actors[ai]);
-      tags += '<span data-v-3de91808="" class="tag" data-tag="' + a + '"><button data-v-3de91808="" class="tag-name" lang="ja" type="button" title="' + a + '" data-actor="' + a + '" onclick="filterActor(this);return false">' + a + '</button><button data-v-3de91808="" class="tag-block" type="button" aria-pressed="false" title="屏蔽 ' + a + '" aria-label="屏蔽 ' + a + '" onclick="v2tagBlock(event,this)">' + iconSvg('ban', 12) + '</button><button data-v-3de91808="" class="tag-fav" type="button" aria-pressed="false" title="收藏 ' + a + '" aria-label="收藏 ' + a + '" onclick="v2tagFav(event,this)">' + iconSvg('star', 12) + '</button></span>';
+      var rawAct = actors[ai];
+      var normAct = window.v2normActorName ? window.v2normActorName(rawAct) : rawAct;
+      var isFav = !!actFavs[normAct], isBlk = !!actBlocks[normAct];
+      var tagCls = 'tag' + (isFav ? ' fav' : '') + (isBlk ? ' blocked' : '');
+      var blkLab = (isBlk ? '取消屏蔽 ' : '屏蔽 ') + a;
+      var favLab = (isFav ? '取消收藏 ' : '收藏 ') + a;
+      tags += '<span data-v-3de91808="" class="' + tagCls + '" data-tag="' + a + '"><button data-v-3de91808="" class="tag-name" lang="ja" type="button" title="' + a + '" data-actor="' + a + '" onclick="filterActor(this);return false">' + a + '</button><button data-v-3de91808="" class="tag-block" type="button" aria-pressed="' + (isBlk ? 'true' : 'false') + '" title="' + blkLab + '" aria-label="' + blkLab + '" onclick="v2tagBlock(event,this)">' + iconSvg('ban', 12) + '</button><button data-v-3de91808="" class="tag-fav" type="button" aria-pressed="' + (isFav ? 'true' : 'false') + '" title="' + favLab + '" aria-label="' + favLab + '" onclick="v2tagFav(event,this)">' + iconSvg('star', 12) + '</button></span>';
     }
     var cmt = commentsN ? '<button data-v-3de91808="" class="cmt" type="button" title="' + commentsN + ' 条评论" aria-label="' + commentsN + ' 条评论" onclick="location.href=\'' + detailHref + '\'">' + iconSvg('message', 12) + '<span data-v-3de91808="">' + commentsN + '</span></button>' : '';
     var added = Number(it.added_at) || 0;
@@ -331,6 +340,8 @@
   window.v2tagFav = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var tag = btn && btn.closest ? btn.closest('.tag') : null; if (!tag) return;
+    var raw = tag.getAttribute('data-tag') || '';
+    if (raw && window.v2actorFavToggle) { window.v2actorFavToggle(raw); return; }
     var on = tag.classList.toggle('fav');
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     var nm = tag.querySelector('.tag-name'); if (window.toast) window.toast((on ? '已收藏女优：' : '已取消收藏女优：') + (nm ? nm.textContent : ''));
@@ -338,6 +349,8 @@
   window.v2tagBlock = function (ev, btn) {
     if (ev) { ev.preventDefault(); ev.stopPropagation(); }
     var tag = btn && btn.closest ? btn.closest('.tag') : null; if (!tag) return;
+    var raw = tag.getAttribute('data-tag') || '';
+    if (raw && window.v2requestBlockActor) { window.v2requestBlockActor(raw); return; }
     var on = tag.classList.toggle('blocked');
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     var nm = tag.querySelector('.tag-name'); if (window.toast) window.toast((on ? '已标记屏蔽女优：' : '已取消屏蔽女优：') + (nm ? nm.textContent : ''));
@@ -416,12 +429,12 @@
     var inp = document.createElement('input');
     inp.type = 'search';
     inp.className = 'v2side-filter';
-    inp.placeholder = '筛选女优…';
+    inp.placeholder = '搜女优';
     inp.setAttribute('aria-label', '筛选女优');
     inp.addEventListener('input', function () {
+      if (window.v2filterActorRows) { window.v2filterActorRows(); return; }
       var q = inp.value.trim().toLowerCase();
-      document.querySelectorAll('.ssr-actor-row').forEach(function (a) {
-        if (a.classList.contains('sep')) return;
+      document.querySelectorAll('.ssr-actor-item').forEach(function (a) {
         var n = (a.dataset.actor || a.textContent || '').toLowerCase();
         a.style.display = (!q || n.indexOf(q) >= 0) ? '' : 'none';
       });
