@@ -318,7 +318,7 @@ export async function renderMovie({ origin, catalog, item, related, env, request
   if (!item) {
     const title = `${code} - 未找到该作品 - Jasna-LTX 资源库`;
     const description = `${code} · 未找到该作品 - Jasna-LTX 资源库`;
-    const ld = { '@context': 'https://schema.org', '@type': 'WebPage', name: title, url: canonical };
+    const ld = { '@context': 'https://schema.org', '@type': 'Movie', name: title, url: canonical };
     return {
       status: 404,
       html:
@@ -327,8 +327,8 @@ export async function renderMovie({ origin, catalog, item, related, env, request
           title,
           description,
           canonical,
-          robots: 'noindex,follow',
-          ogType: 'video.movie',
+          robots: 'noindex,nofollow',
+          ogType: 'website',
           ogImage,
           jsonLd: ld,
           ssrCss,
