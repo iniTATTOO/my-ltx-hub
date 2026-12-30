@@ -132,6 +132,47 @@ async function hkdfAesKey(sharedBits, saltBytes, sid) {
   );
 }
 
+// Minimal P-256 point decompression for compact session ids (33-byte
+// compressed client public keys inside the sid).
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+
+function modPow(base, exp, mod) {
+  let r = 1n;
+  base %= mod;
+  while (exp > 0n) {
+    if (exp & 1n) r = (r * base) % mod;
+    base = (base * base) % mod;
+    exp >>= 1n;
+  }
+  return r;
+}
+
+function bytesToBigInt(bytes) {
+  let x = 0n;
+  for (let i = 0; i < bytes.length; i++) x = (x << 8n) | BigInt(bytes[i]);
+  return x;
+}
+
+function bigIntToBytes32(n) {
+  const out = new Uint8Array(32);
+  for (let i = 31; i >= 0; i--) {
+    out[i] = Number(n & 255n);
+    n >>= 8n;
+  }
+  return out;
+}
+
+function decompressP256(xBytes, parity) {
+  const x = bytesToBigInt(xBytes);
+  let rhs = (modPow(x, 3n, P256_P) - 3n * x + P256_B) % P256_P;
+  if (rhs < 0n) rhs += P256_P;
+  const y = modPow(rhs, (P256_P + 1n) / 4n, P256_P);
+  if ((y * y) % P256_P !== rhs) return null;
+  const y2 = (y & 1n) === BigInt(parity) ? y : P256_P - y;
+  return bigIntToBytes32(y2);
+}
+
 async function readSid(sid, env) {
   if (!sid || typeof sid !== 'string' || sid.length > 4096) return null;
   const now = Date.now();
@@ -144,13 +185,18 @@ async function readSid(sid, env) {
     } catch (_) {
       raw = null;
     }
-    // Compact stateless sid: clientPub(65) + salt(16) + expirySec(4, BE).
-    if (raw && raw.length === 85) {
-      const clientPub = raw.subarray(0, 65);
-      const salt = raw.subarray(65, 81);
-      const sec = ((raw[81] << 24) | (raw[82] << 16) | (raw[83] << 8) | raw[84]) >>> 0;
+    // Compact stateless sid: x(32) + yParity(1) + salt(32) + expirySec(4, BE).
+    if (raw && raw.length === 69) {
+      const salt = raw.subarray(33, 65);
+      const sec = ((raw[65] << 24) | (raw[66] << 16) | (raw[67] << 8) | raw[68]) >>> 0;
       const expiresAt = sec * 1000;
       if (expiresAt <= now + 1000) return null;
+      const y = decompressP256(raw.subarray(0, 32), raw[32] & 1);
+      if (!y) return null;
+      const clientPub = new Uint8Array(65);
+      clientPub[0] = 4;
+      clientPub.set(raw.subarray(0, 32), 1);
+      clientPub.set(y, 33);
       const serverPrivateKey = await crypto.subtle.importKey(
         'jwk',
         SERVER_PRIVATE_JWK,
@@ -225,16 +271,17 @@ async function handleCryptoSession(request, env) {
   if (clientPub.length !== 65) return json({ error: 'invalid publicKey' }, 400);
 
   try {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const salt = crypto.getRandomValues(new Uint8Array(32));
     const expiresAt = Date.now() + SESSION_TTL_MS;
-    const payload = new Uint8Array(85);
-    payload.set(clientPub, 0);
-    payload.set(salt, 65);
+    const payload = new Uint8Array(69);
+    payload.set(clientPub.subarray(1, 33), 0);
+    payload[32] = clientPub[64] & 1;
+    payload.set(salt, 33);
     const sec = Math.floor(expiresAt / 1000) >>> 0;
-    payload[81] = (sec >>> 24) & 255;
-    payload[82] = (sec >>> 16) & 255;
-    payload[83] = (sec >>> 8) & 255;
-    payload[84] = sec & 255;
+    payload[65] = (sec >>> 24) & 255;
+    payload[66] = (sec >>> 16) & 255;
+    payload[67] = (sec >>> 8) & 255;
+    payload[68] = sec & 255;
     const sid = b64u(payload);
     return json({
       v: 1,
