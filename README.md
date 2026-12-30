@@ -24,6 +24,21 @@
 
 ---
 
+## 🧩 原版前端 / SSR / 加密 API
+
+主站 `/` 已切换到原站编译前端资源（`assets/`，入口 `index-B4tXXLyn.js`），并提供与原站一致的 SSR 路由：
+
+- `/`：首页 SSR（`functions/[[path]].js` + `functions/_lib/ssr.js`），首屏带 `__LTX_INIT__` 初始化数据，前端挂载后继续通过 API 交互；
+- `/movie/<CODE>`：详情页 SSR（不存在返回 404）；
+- `/playlist`：片单广场 SSR；`/sitemap.xml` 动态站点地图；`/robots.txt`。
+- `/api/crypto/session`：ECDH P-256 握手；其余带 `X-LTX-Session` / `X-LTX-Request` 的 `/api/*` 请求由 `functions/_lib/orig_api.js` 处理，使用 HKDF-SHA256 → AES-256-GCM 加密响应（`ltx-api-response-v1`）。评论、反馈、投稿等写入 `LTX_KV`。
+- 普通（未带会话头）的 `/api/*` 请求由 `functions/api/[[path]].js` 路由到 `functions/_lib/legacy_api.js`，保证旧版前端继续可用。
+- 运行时目录 `data/catalog.json` 由 `scripts/build_catalog.py` 在每次同步工作流中自动重建，字段与前端原始协议保持一致（`actorTotals` / `genreTotals` / `updated_at` 毫秒时间戳等）。
+
+原自建前端仍保留为翻译/备用页：`/v2`（即 `v2.html`）保留 Google 翻译按钮；原 `/playlist` 的旧版页面位于 `/v2playlist`。中文标题（`title_zh`）同时由原版前端按语言设置自动展示。
+
+---
+
 ## 🌟 核心功能特性
 
 1. **1:1 暗黑拟物视觉规范**：
@@ -185,6 +200,8 @@ jasna-ltx/
 - 本地版只监听 `127.0.0.1`，同一局域网的其它设备访问不到（有意为之）。
 
 ## 🧪 v2 新首页预览（复刻原站 2026-12）
+
+> 主站现已默认使用原版前端；`/v2` 作为带翻译按钮的备用/预览页保留。
 
 - 入口：<https://ltx.ltxrl.de/v2>（片单广场：<https://ltx.ltxrl.de/v2playlist.html>）；旧版首页 `/` 与下载设置、下载记录、想看、提交等完整功能继续保留。
 - 数据：2026-12-29 原站全量快照 14190 条与本站数据合并为 **15566 条（14011 已确认 / 1555 待确认，26 个分片，更新于 2026-12-29T00:26:43.137Z）**；保留本站已有的下载链接与独有数据，并沿用原站快照顺序与评分/评分人数。`/v2` 从 `movies-manifest.json` + 分片加载，不再只显示 SSR 的前 60 条；manifest/分片请求带 cache-bust，数据更新后要重跑 `_gen_v2.py` 以刷新 SSR 顶部总数。

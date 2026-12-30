@@ -2,9 +2,22 @@
 /v2
   Cache-Control: no-cache
 
+/v2.html
+  Cache-Control: no-cache
+
+/v2playlist.html
+  Cache-Control: no-cache
+
 /v2.js
   ! Cache-Control
   Cache-Control: no-cache
+
+# 原版前端编译资源：带内容哈希，可长期缓存
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/ssr/*
+  Cache-Control: public, max-age=3600
 
 # 数据文件：边缘/浏览器缓存 30 分钟，允许 stale-while-revalidate
 /data/*

@@ -1,3 +1,4 @@
-/ /v2 200
-/movie/* /v2 200
-/playlist /v2playlist 200
+# Original SSR routes are handled by functions/[[path]].js.
+# The previous /v2 fallback stays directly accessible at /v2 (v2.html).
+/v2 /v2.html 200
+/v2playlist /v2playlist.html 200
