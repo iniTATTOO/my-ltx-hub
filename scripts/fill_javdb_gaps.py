@@ -35,6 +35,7 @@ CACHE = os.path.join(ROOT, "data", "javdb-gap-cache.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 BASES = ("https://javdb.com", "https://javdb570.com")
+COOKIE_HEADER = ""
 
 RE_TAG = re.compile(r"<[^>]+>")
 RE_WS = re.compile(r"[\s　]+")
@@ -202,13 +203,90 @@ def proxify(url, w=360, h=500):
 
 
 def fetch_html(url):
-    req = urllib.request.Request(url, headers={
+    headers = {
         "User-Agent": UA,
         "Accept-Language": "zh-CN,zh;q=0.9",
         "Accept": "text/html,application/xhtml+xml",
-    })
+    }
+    if COOKIE_HEADER:
+        headers["Cookie"] = COOKIE_HEADER
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode("utf-8", "ignore")
+
+
+def _cookie_pairs_from_file(path):
+    """Read browser-exported JavDB cookies.
+
+    Accepts DevTools/Cookie-Editor JSON, a Netscape cookies.txt file, or a raw
+    `name=value; name2=value2` header. Only javdb.com cookies are kept; nothing
+    is ever written to the catalogue or cache.
+    """
+    raw = open(path, encoding="utf-8-sig").read().strip()
+    if not raw:
+        return []
+    if raw[0] in "[{":
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            obj = None
+        if isinstance(obj, dict) and isinstance(obj.get("cookies"), list):
+            obj = obj["cookies"]
+        if isinstance(obj, list):
+            pairs = []
+            now = time.time()
+            for c in obj:
+                if not isinstance(c, dict):
+                    continue
+                name = str(c.get("name") or "").strip()
+                value = str(c.get("value") or "")
+                domain = str(c.get("domain") or "").lower()
+                if not name or not value:
+                    continue
+                if domain and "javdb.com" not in domain:
+                    continue
+                exp = c.get("expirationDate", c.get("expires", 0))
+                try:
+                    if exp and float(exp) < now:
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                if "\n" not in value and "\r" not in value:
+                    pairs.append((name, value))
+            return pairs
+        if isinstance(obj, dict):
+            return [(str(k), str(v)) for k, v in obj.items()
+                    if isinstance(v, (str, int, float)) and "javdb" in str(k).lower()]
+    if raw.startswith("# Netscape") or "\t" in raw:
+        pairs = []
+        now = time.time()
+        for line in raw.splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 7:
+                continue
+            domain, _flag, _path, _secure, exp, name, value = parts[:7]
+            if "javdb.com" not in domain.lower():
+                continue
+            try:
+                if exp and float(exp) < now:
+                    continue
+            except ValueError:
+                pass
+            if name and value:
+                pairs.append((name.strip(), value.strip()))
+        return pairs
+    pairs = []
+    for part in raw.replace("\n", ";").split(";"):
+        if "=" not in part:
+            continue
+        name, value = part.split("=", 1)
+        name = name.strip()
+        value = value.strip()
+        if name and value and "\r" not in value:
+            pairs.append((name, value))
+    return pairs
 
 
 def search_exact(code):
@@ -303,12 +381,29 @@ def score_gap(item):
 
 
 def main():
+    global COOKIE_HEADER
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=80)
     ap.add_argument("--budget", type=float, default=300)
     ap.add_argument("--gap", type=float, default=1.2)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--cookie-file", default=os.environ.get("JAVDB_COOKIE_FILE", ""),
+                    help="browser-exported JavDB cookies (JSON/Netscape/raw header); never stored")
     args = ap.parse_args()
+    pairs = []
+    if args.cookie_file:
+        try:
+            pairs = _cookie_pairs_from_file(args.cookie_file)
+        except Exception as e:
+            print("WARN cookie file:", repr(e)[:100], flush=True)
+    if not pairs and os.environ.get("JAVDB_COOKIE", "").strip():
+        for part in os.environ["JAVDB_COOKIE"].replace("\n", ";").split(";"):
+            if "=" in part:
+                name, value = part.split("=", 1)
+                name, value = name.strip(), value.strip()
+                if name and value and "\r" not in value:
+                    pairs.append((name, value))
+    COOKIE_HEADER = "; ".join("%s=%s" % (k, v) for k, v in pairs)
     data = json.load(open(DATA, encoding="utf-8-sig"))
     items = data.get("items") or []
     genre_map = make_genre_map(data.get("genres") or {})
@@ -416,8 +511,11 @@ def main():
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cache, f, ensure_ascii=False)
         os.replace(tmp, CACHE)
-    print(json.dumps({"targets": len(targets), "fetched": fetched, "cached_hits": cached_hits,
-                      "changed": changed_any, "stats": stats, "elapsed": round(time.time() - t0, 1)},
+    out = {"targets": len(targets), "fetched": fetched, "cached_hits": cached_hits,
+           "changed": changed_any, "stats": stats, "elapsed": round(time.time() - t0, 1)}
+    if COOKIE_HEADER:
+        out["cookie_pairs"] = len(pairs)
+    print(json.dumps(out,
                      ensure_ascii=False, indent=2))
 
 
