@@ -8,7 +8,7 @@
 
 ## 数据来源与同步管线
 
-本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,940 条全部带真实链接**的作品并会继续增长（2026-12-30 通过原站登录账号额度领取新增 120 条）。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
+本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,957 条全部带真实链接**的作品并会继续增长（2026-12-30 通过原站登录账号额度领取新增 120 条）。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
 
 | 来源 | 用途 | 方式 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@
 | `sukebei.nyaa.si`（仅标题含 LTX 的发布） | 给缺链作品补 LTX 磁力链接；新增所有发现的 LTX 作品（不要求原站收录） | `scripts/sync_nyaa_ltx.py`：多排序 + 番号前缀搜索发现 LTX 种子，按 btih 与规范化番号去重；缺链作品自动补磁力链；新番号优先查原站 SSR 取元数据，原站没有时用种子标题建简化条目（后续由 JavDB 等补齐）；发现结果缓存于 `data/nyaa-ltx-cache.json`。本地可经系统代理运行：`LTX_PROXY=http://127.0.0.1:7897 python scripts/sync_nyaa_ltx.py` |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
 | `javdb.com` / `javdb570.com` | 补全既有作品已公开的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 仅匿名访问公开详情页 `/v/<vid>`，不登录、不发送账号 Cookie；只填空白字段、按已知视频 ID 限速缓存。**不再执行按番号批量搜索，也不使用或配置 JavDB 登录 Cookie**；JavDB 搜索补齐已停用 |
-| `www.javbus.com` | 补全缺少 JavDB 视频 ID 作品的题材、演员、片商、导演、日期、封面 | `scripts/fill_javbus_gaps.py`：抓取详情页 `/CODE`，类别标签映射回官方题材代码，仅填空白字段，逐条限速并缓存于 `data/javbus-gap-cache.json`；无 JavBus 链接的作品按番号 `/CODE` 直查（404 记录 7 天负缓存）；支持代理（`JAVBUS_PROXY` / `HTTPS_PROXY`） |
+| `www.javbus.com` | 补全缺少 JavDB 视频 ID 作品的题材、演员、片商、导演、日期、封面 | `scripts/fill_javbus_gaps.py`：抓取详情页 `/CODE`，类别标签映射回官方题材代码，仅填空白字段，逐条限速并缓存于 `data/javbus-gap-cache.json`；无 JavBus 链接的作品按番号 `/CODE` 直查（404 记录 7 天负缓存），带数字前缀的素人番号（如 `420POW-097`）直查 404 时自动回退到去掉前缀的番号（`POW-097`）；支持代理（`JAVBUS_PROXY` / `HTTPS_PROXY`） |
 | `www.subtitlecat.com` | 补全中文字幕下载链接 | 搜索页 + 字幕页，完整番号匹配且仅接受 zh-CN / zh-TW / chs |
 | `cf.javfree.me` | 补全长截图 | 探测 `HLIC/<CODE>-demosaic.jpeg`，经 `/api/img` 代理 |
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |

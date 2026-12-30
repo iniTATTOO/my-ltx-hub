@@ -147,6 +147,27 @@ def javbus_url(item, allow_code=False):
     return ""
 
 
+def javbus_url_variants(item, allow_code=False):
+    """Return JavBus detail URLs, including the stripped amateur prefix.
+
+    Many amateur labels are stored with a numeric site prefix (for example
+    420POW-097), while JavBus publishes the detail page under POW-097.
+    Only fall back to the stripped form when the direct code URL misses.
+    """
+    urls = []
+    first = javbus_url(item, allow_code)
+    if first:
+        urls.append(first)
+    if allow_code:
+        code = str(item.get("code") or "").strip().upper()
+        m = re.match(r"^\d{2,4}([A-Z]+-\d+)$", code)
+        if m:
+            alt = BASE + "/" + urllib.parse.quote(m.group(1))
+            if alt not in urls:
+                urls.append(alt)
+    return urls
+
+
 def parse_detail(html):
     out = {"labels": [], "actors": []}
     m = re.search(r"識別碼:</span>\s*<span[^>]*>([^<]+)</span>", html)
@@ -257,6 +278,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--try-code-url", action="store_true",
                     help="also try JavBus /CODE for items without a JavBus URL (or with a non-JavBus URL)")
+    ap.add_argument("--numeric-prefix-only", action="store_true",
+                    help="only process codes with a leading numeric prefix (backfill helper)")
     ap.add_argument("--missing-ttl", type=float, default=7.0,
                     help="days to remember JavBus code-direct misses (default 7)")
     args = ap.parse_args()
@@ -277,6 +300,10 @@ def main():
     changed_any = False
     targets = []
     for it in items:
+        if args.numeric_prefix_only and not re.match(
+            r"^\d{2,4}[A-Z]+-\d+$", str(it.get("code") or "").strip().upper()
+        ):
+            continue
         has_bus_url = "javbus.com" in str(it.get("url") or "")
         if not javbus_url(it, args.try_code_url):
             continue
@@ -320,9 +347,21 @@ def main():
     for code, it in pending:
         if fetched >= args.limit or time.time() - t0 > args.budget:
             break
-        url = javbus_url(it, args.try_code_url)
+        urls = javbus_url_variants(it, args.try_code_url)
+        if not urls:
+            continue
+        hit_variant = False
         try:
-            status, html = fetch_html(url, proxy)
+            status, html = 0, ""
+            for vi, url in enumerate(urls):
+                status, html = fetch_html(url, proxy)
+                if is_rate_limited(status, html) or has_detail(html):
+                    hit_variant = vi > 0
+                    break
+                if vi + 1 < len(urls):
+                    print("retry-variant", code, urls[vi + 1].rsplit("/", 1)[-1],
+                          "status", status, flush=True)
+                    time.sleep(args.gap)
             if is_rate_limited(status, html):
                 failed += 1
                 stats["_rate_limited"] = stats.get("_rate_limited", 0) + 1
@@ -349,6 +388,9 @@ def main():
             not_found.pop(code, None)
             by_code[code] = d
             fetched += 1
+            if hit_variant:
+                stats["_variant_hits"] = stats.get("_variant_hits", 0) + 1
+                print("variant-hit", code, url, flush=True)
             if apply_fields(it, d, genre_map, stats):
                 changed_any = True
             if fetched % 10 == 0:
