@@ -2079,7 +2079,6 @@ async function dispatch(method, url, request, env, body, ctx) {
     if (!adminToken || !provided || provided !== adminToken) {
       return { status: 401, data: { error: '凭证无效（需 Authorization: Bearer <ADMIN_TOKEN>）' } };
     }
-    return { status: 404, data: { error: '未知接口', reason: 'notFound' } };
   }
 
   if (path === '/api/status' && method === 'GET') {
@@ -2106,6 +2105,19 @@ async function dispatch(method, url, request, env, body, ctx) {
         },
       },
     };
+  }
+
+  if ((path === '/api/health' || path === '/api/version') && method === 'GET') {
+    const adminToken = env && env.ADMIN_TOKEN;
+    const ah = request.headers.get('Authorization') || '';
+    const provided = /^Bearer\s+/i.test(ah) ? ah.replace(/^Bearer\s+/i, '').trim() : '';
+    if (!adminToken || !provided || provided !== adminToken) {
+      return { status: 401, data: { error: '凭证无效（需 Authorization: Bearer <ADMIN_TOKEN>）' } };
+    }
+    if (path === '/api/health') {
+      return { status: 200, data: { ok: true, status: 'ok', data: { backend: 'pages-functions' } } };
+    }
+    return { status: 200, data: { ok: true, version: 'v4.6.0' } };
   }
 
   if (path.startsWith('/api/v2/')) {

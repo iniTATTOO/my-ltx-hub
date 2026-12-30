@@ -14,6 +14,8 @@ const ORIG_PLAIN = new Set([
   '/api/export',
   '/api/metrics/rum',
   '/api/evidence',
+  '/api/health',
+  '/api/version',
 ]);
 
 export async function onRequest(context) {
