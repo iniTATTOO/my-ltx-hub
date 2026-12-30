@@ -11,11 +11,14 @@
  * submissions and feedback use the LTX_KV binding when available.
  */
 
-import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem } from './catalog.js';
+import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem, loadPublicLists } from './catalog.js';
 
 const PROTOCOL = 'ltx-api-response-v1';
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const SID_KEY = 'ltx.transport.v1:';
+const SESSION_MEM = new Map();
+const SESSION_CACHE = new Map();
+const CATALOG_RESPONSE_MODES = ['page', 'similar', 'downloadedCount'];
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -116,14 +119,33 @@ async function hkdfAesKey(sharedBits, saltBytes, sid) {
   );
 }
 
-async function readSid(sid) {
+async function readSid(sid, env) {
   if (!sid || typeof sid !== 'string' || sid.length > 4096) return null;
+  const now = Date.now();
+  const cached = SESSION_CACHE.get(sid);
+  if (cached && cached.expiresAt > now + 1000) return cached;
   try {
-    const obj = JSON.parse(new TextDecoder().decode(ub64u(sid)));
+    let obj = null;
+    // Short-lived sids are stored in KV (or the isolate-local fallback map).
+    if (env && env.LTX_KV) {
+      try {
+        const stored = await env.LTX_KV.get(SID_KEY + sid);
+        if (stored) obj = JSON.parse(stored);
+      } catch (_) {}
+    }
+    if (!obj) obj = SESSION_MEM.get(sid) || null;
+    // Backward compatibility: legacy self-contained sids (base64url JSON).
+    if (!obj) {
+      try {
+        obj = JSON.parse(new TextDecoder().decode(ub64u(sid)));
+      } catch (_) {
+        obj = null;
+      }
+    }
     if (!obj || typeof obj.a !== 'string' || !obj.b || typeof obj.s !== 'string' || typeof obj.e !== 'number') {
       return null;
     }
-    if (obj.e <= Date.now() + 1000) return null;
+    if (obj.e <= now + 1000) return null;
     const clientPub = ub64u(obj.a);
     const salt = ub64u(obj.s);
     if (clientPub.length !== 65 || salt.length !== 32) return null;
@@ -136,7 +158,12 @@ async function readSid(sid) {
     );
     const shared = await computeShared(serverPrivateKey, clientPub);
     const key = await hkdfAesKey(shared, salt, sid);
-    return { key, expiresAt: obj.e };
+    const out = { key, expiresAt: obj.e };
+    SESSION_CACHE.set(sid, out);
+    if (SESSION_CACHE.size > 512) {
+      for (const [k, v] of SESSION_CACHE) if (v.expiresAt <= now) SESSION_CACHE.delete(k);
+    }
+    return out;
   } catch (_) {
     return null;
   }
@@ -167,18 +194,27 @@ async function handleCryptoSession(request, env) {
     const salt = crypto.getRandomValues(new Uint8Array(32));
     const expiresAt = Date.now() + SESSION_TTL_MS;
 
-    // Self-contained session token: carries everything needed to re-derive
-    // this session's AES-GCM key without server-side storage.
-    const sid = b64u(
-      enc(
-        JSON.stringify({
-          a: b64u(clientPub),
-          b: serverJwk,
-          s: b64u(salt),
-          e: expiresAt,
-        })
-      )
-    );
+    // Short opaque sid (fits the bin-v2 header limit); the session record is
+    // kept in KV so it survives isolate hops, with an in-memory fallback.
+    const sid = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const record = {
+      a: b64u(clientPub),
+      b: serverJwk,
+      s: b64u(salt),
+      e: expiresAt,
+    };
+    if (env && env.LTX_KV) {
+      try {
+        await env.LTX_KV.put(SID_KEY + sid, JSON.stringify(record), {
+          expirationTtl: Math.ceil(SESSION_TTL_MS / 1000) + 300,
+        });
+      } catch (_) {}
+    }
+    SESSION_MEM.set(sid, record);
+    if (SESSION_MEM.size > 512) {
+      const first = SESSION_MEM.keys().next().value;
+      if (first !== undefined) SESSION_MEM.delete(first);
+    }
 
     return json({
       v: 1,
@@ -186,6 +222,10 @@ async function handleCryptoSession(request, env) {
       publicKey: b64u(serverPub),
       salt: b64u(salt),
       expiresAt,
+      capabilities: {
+        transportFormats: ['bin-v2'],
+        catalogResponseModes: CATALOG_RESPONSE_MODES,
+      },
     });
   } catch (e) {
     return json({ error: 'session failed: ' + String(e).slice(0, 80) }, 500);
@@ -210,6 +250,61 @@ async function encryptedResponse(payload, status, ctx) {
     status,
     headers: {
       'Content-Type': 'application/vnd.ltx.encrypted+json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...CORS,
+    },
+  });
+}
+
+/**
+ * Binary envelope (`X-LTX-Accept-Format: bin-v2`), matching the modern
+ * frontend decoder:
+ *   [0]=2, [1]=encoding flag (0 identity, 1 gzip), [2..14)=12-byte IV,
+ *   [14..16)=sid length BE, [16..18)=rid length BE, sid UTF-8, rid UTF-8,
+ *   AES-GCM ciphertext.  AAD is the same JSON tuple as the JSON envelope.
+ */
+async function encryptedBinResponse(payload, status, ctx) {
+  const { key, sid, rid, method, pathWithSearch } = ctx;
+  let plain = enc(JSON.stringify(payload));
+  let flag = 0;
+  let encoding = 'identity';
+  if (plain.length >= 1024 && typeof CompressionStream === 'function') {
+    try {
+      const gz = new Blob([plain]).stream().pipeThrough(new CompressionStream('gzip'));
+      plain = new Uint8Array(await new Response(gz).arrayBuffer());
+      flag = 1;
+      encoding = 'gzip';
+    } catch (_) {
+      plain = enc(JSON.stringify(payload));
+      flag = 0;
+      encoding = 'identity';
+    }
+  }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aad = enc(JSON.stringify([PROTOCOL, sid, rid, method.toUpperCase(), pathWithSearch, status, encoding]));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, plain));
+  const sidBytes = enc(sid);
+  const ridBytes = enc(rid);
+  const p = sidBytes.length;
+  const m = ridBytes.length;
+  if (p < 1 || p > 128 || m < 16 || m > 128) {
+    return encryptedResponse(payload, status, ctx);
+  }
+  const out = new Uint8Array(18 + p + m + ct.length);
+  out[0] = 2;
+  out[1] = flag;
+  out.set(iv, 2);
+  out[14] = (p >> 8) & 255;
+  out[15] = p & 255;
+  out[16] = (m >> 8) & 255;
+  out[17] = m & 255;
+  out.set(sidBytes, 18);
+  out.set(ridBytes, 18 + p);
+  out.set(ct, 18 + p + m);
+  return new Response(out, {
+    status,
+    headers: {
+      'Content-Type': 'application/vnd.ltx.encrypted+bin',
       'Cache-Control': 'no-store',
       ...CORS,
     },
@@ -259,6 +354,9 @@ async function handleItems(method, url, request, env, body) {
     const p = body && typeof body === 'object' ? body : {};
     const metadataIncluded = p.metadata !== false;
     const data = queryCatalog(catalog, p, { metadataIncluded });
+    if (p.responseMode === 'downloadedCount') {
+      return { status: 200, data: { snapshot: data.snapshot, downloadedCount: data.total } };
+    }
     return { status: 200, data };
   }
   if (url.pathname === '/api/items/batch' && method === 'POST') {
@@ -537,7 +635,52 @@ async function dispatch(method, url, request, env, body) {
   }
 
   if (path === '/api/lists' && method === 'GET') {
-    return { status: 200, data: { items: [], total: 0, hasMore: false } };
+    const lists = await loadPublicLists(env, request);
+    const scope = url.searchParams.get('scope') || 'public';
+    const sort = url.searchParams.get('sort') || 'hot';
+    const idsRaw = url.searchParams.get('ids') || '';
+    const ids = idsRaw ? idsRaw.split(',').map((x) => x.trim()).filter(Boolean) : null;
+    let items = lists.slice();
+    if (ids) {
+      const allowed = new Set(ids);
+      items = items.filter((x) => allowed.has(String(x.id)));
+    } else if (scope !== 'public') {
+      items = [];
+    }
+    items.sort((a, b) => {
+      if (sort === 'new') return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+      if (sort === 'items') return Number(b.itemCount || 0) - Number(a.itemCount || 0);
+      return Number(b.likes || 0) - Number(a.likes || 0);
+    });
+    const limitRaw = Number.parseInt(url.searchParams.get('limit') || '20', 10);
+    const offsetRaw = Number.parseInt(url.searchParams.get('offset') || '0', 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(1, limitRaw), 60) : 20;
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+    const pageItems = items.slice(offset, offset + limit);
+    return {
+      status: 200,
+      data: { items: pageItems, total: items.length, hasMore: offset + pageItems.length < items.length },
+    };
+  }
+  if (path.startsWith('/api/lists/') && method === 'GET') {
+    const id = path.slice('/api/lists/'.length);
+    const lists = await loadPublicLists(env, request);
+    const found = lists.find((x) => String(x.id) === id);
+    if (!found) return { status: 404, data: { reason: 'notFound' } };
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    const seen = new Set();
+    const items = [];
+    for (const cover of Array.isArray(found.covers) ? found.covers : []) {
+      const code = String((cover && cover.code) || '').toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      const hit = catalog ? findItem(catalog, code) : null;
+      if (hit) items.push(hit.item);
+    }
+    return { status: 200, data: { ...found, items } };
   }
   if (path.startsWith('/api/lists')) {
     if (method === 'GET') return { status: 404, data: { reason: 'notFound' } };
@@ -644,7 +787,7 @@ export async function onRequest(context) {
   const rid = request.headers.get('X-LTX-Request') || '';
   const session = await readSid(sid);
   if (!session || !rid) {
-    return json({ reason: 'cryptoSession' }, 428);
+    return json({ error: '请重新建立安全会话', reason: 'cryptoSession' }, 428);
   }
   const key = session.key;
 
@@ -663,8 +806,13 @@ export async function onRequest(context) {
 
   try {
     const result = await dispatch(method, url, request, env, body);
+    const acceptBin = (request.headers.get('X-LTX-Accept-Format') || '').trim() === 'bin-v2';
+    if (acceptBin) return encryptedBinResponse(result.data, result.status || 200, ctx);
     return encryptedResponse(result.data, result.status || 200, ctx);
   } catch (e) {
-    return encryptedResponse({ ok: false, reason: 'serverError', error: String(e && e.message ? e.message : e).slice(0, 160) }, 500, ctx);
+    const err = { ok: false, reason: 'serverError', error: String(e && e.message ? e.message : e).slice(0, 160) };
+    const acceptBin = (request.headers.get('X-LTX-Accept-Format') || '').trim() === 'bin-v2';
+    if (acceptBin) return encryptedBinResponse(err, 500, ctx);
+    return encryptedResponse(err, 500, ctx);
   }
 }

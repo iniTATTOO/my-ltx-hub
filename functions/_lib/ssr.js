@@ -276,7 +276,7 @@ export async function renderHome({ origin, catalog, firstPage, actor, env, reque
         jsonLd: ld,
         ssrCss,
       }) +
-      `<div id="app">${homeMarkup(catalog, firstPage, actor)}</div>\n` +
+      `<div id="app">\n${homeMarkup(catalog, firstPage, actor)}</div>\n` +
       tail({ actor, firstPage, gated: false, mode: 'actor' })
     );
   }
@@ -302,7 +302,7 @@ export async function renderHome({ origin, catalog, firstPage, actor, env, reque
       jsonLd: ld,
       ssrCss,
     }) +
-    `<div id="app">${homeMarkup(catalog, firstPage, null)}</div>\n` +
+    `<div id="app">\n${homeMarkup(catalog, firstPage, null)}</div>\n` +
     tail({ firstPage, gated: false, mode: 'home' })
   );
 }
@@ -388,7 +388,7 @@ export async function renderMovie({ origin, catalog, item, related, env, request
     actorTotals: [],
     genreTotals: [],
     updated_at: catalog.updatedAt,
-    nyaa: catalog.nyaa,
+    nyaa: null,
     avatars: {},
     genres,
   };
@@ -406,7 +406,7 @@ export async function renderMovie({ origin, catalog, item, related, env, request
         jsonLd: ld,
         ssrCss,
       }) +
-      `<div id="app">${markup}</div>\n` +
+      `<div id="app">\n${markup}</div>\n` +
       tail({ code, firstPage, gated: false, mode: 'movie' }),
   };
 }
@@ -436,7 +436,7 @@ export async function renderPlaylist({ origin, env, request, listsPage, canonica
       jsonLd: ld,
       ssrCss,
     }) +
-    `<div id="app">${markup}</div>\n` +
+    `<div id="app">\n${markup}</div>\n` +
     tail({ gated: false, listsPage, mode: 'lists' })
   );
 }

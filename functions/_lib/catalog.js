@@ -35,10 +35,34 @@ export function loadCatalog(env, request) {
   return cachePromise;
 }
 
+let publicListsPromise = null;
+
+/** Load the seeded public playlist metadata (captured from the reference SSR playlist). */
+export function loadPublicLists(env, request) {
+  if (!publicListsPromise) {
+    publicListsPromise = (async () => {
+      const origin = new URL(request.url).origin;
+      let res;
+      if (env && env.ASSETS && typeof env.ASSETS.fetch === 'function') {
+        res = await env.ASSETS.fetch(new Request(origin + '/data/public-lists.json'));
+      } else {
+        res = await fetch(origin + '/data/public-lists.json', { cf: { cacheTtl: 300 } });
+      }
+      if (!res || !res.ok) return [];
+      const raw = await res.json();
+      return Array.isArray(raw && raw.lists) ? raw.lists : [];
+    })().catch(() => {
+      publicListsPromise = null;
+      return [];
+    });
+  }
+  return publicListsPromise;
+}
+
 function hash64(str) {
-  // Cheap deterministic 64-hex identifier (four FNV-1a lanes).
+  // Cheap deterministic 64-hex identifier (eight FNV-1a lanes).
   let out = '';
-  for (let lane = 0; lane < 4; lane++) {
+  for (let lane = 0; lane < 8; lane++) {
     let h = (0x811c9dc5 ^ (lane * 0x9e3779b1)) >>> 0;
     for (let i = 0; i < str.length; i++) {
       h ^= str.charCodeAt(i) + lane;
@@ -409,7 +433,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     actorTotals: metadataIncluded || ssrMeta ? catalog.actorTotals : [],
     genreTotals: metadataIncluded && !opts.ssrMeta ? catalog.genreTotals : [],
     updated_at: catalog.updatedAt,
-    nyaa: catalog.nyaa,
+    nyaa: ssrMeta ? null : catalog.nyaa,
     avatars: metadataIncluded || ssrMeta ? catalog.avatars : {},
     genres: metadataIncluded || ssrMeta ? catalog.genres : {},
   };
@@ -460,7 +484,7 @@ export function movieFirstPage(catalog, code) {
       actorTotals: [],
       genreTotals: [],
       updated_at: catalog.updatedAt,
-      nyaa: catalog.nyaa,
+      nyaa: null,
       avatars: {},
       genres: {},
     };
@@ -492,7 +516,7 @@ export function movieFirstPage(catalog, code) {
     actorTotals: [],
     genreTotals: [],
     updated_at: catalog.updatedAt,
-    nyaa: catalog.nyaa,
+    nyaa: null,
     avatars: {},
     genres,
   };

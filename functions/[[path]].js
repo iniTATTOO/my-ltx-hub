@@ -12,6 +12,7 @@
 
 import {
   loadCatalog,
+  loadPublicLists,
   homeFirstPage,
   actorFirstPage,
   findItem,
@@ -151,11 +152,19 @@ export async function onRequest(context) {
       const shell = await getShell(env, request, origin);
       return htmlResponse(shell, 200, method);
     }
+    let publicLists = [];
+    try {
+      publicLists = await loadPublicLists(env, request);
+    } catch (_) {}
     const html = await renderPlaylist({
       origin,
       env,
       request,
-      listsPage: { items: [], total: 0, hasMore: false },
+      listsPage: {
+        items: publicLists,
+        total: publicLists.length,
+        hasMore: false,
+      },
       canonicalPath: '/playlist',
     });
     return htmlResponse(html, 200, method);
