@@ -351,13 +351,14 @@ def wrap_shot(url: str) -> str:
 def build_fallback_item(code: str, row: dict, magnet: str, size_bytes: int) -> dict:
     """Minimal item for an LTX release that the original site does not list."""
     raw = str(row.get("title") or "").strip()
-    t = re.sub(r"^[\s+\-–—_*·]+", "", raw)
-    t = re.sub(r"(?i)^[\[【(（]?\s*LTX[^\]】)）]*[\]】)）]?\s*", "", t)
-    t = re.sub(r"^[\s+\-–—_*·]+", "", t)
-    try:
-        t = re.sub(r"(?i)^" + re.escape(code) + r"[\s\-–—_]*", "", t).strip()
-    except Exception:
-        pass
+    t = raw
+    for _ in range(3):
+        t = re.sub(r"^[\s+\-–—_*·]+", "", t).strip()
+        t = re.sub(r"(?i)^[\[【(（]?\s*LTX[^\]】)）]*[\]】)）]?\s*", "", t).strip()
+        try:
+            t = re.sub(r"(?i)^" + re.escape(code) + r"[\s\-–—_]*", "", t).strip()
+        except Exception:
+            pass
     title = t or raw
     ts = int(row.get("ts") or 0)
     return {
