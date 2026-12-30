@@ -119,6 +119,21 @@ def canon_code(code):
     return m.group(1) + str(int(m.group(2)))
 
 
+def load_original_allowlist():
+    """Optional 1:1 code allow-list harvested from the original site."""
+    path = os.path.join(ROOT, "data", "original-codes.json")
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except Exception:
+        return None
+    if isinstance(raw, list) and raw:
+        return {canon_code(str(x)) for x in raw if str(x).strip()}
+    return None
+
+
 def genre_reverse_map(data):
     """zh/en/ja label -> official cX=Y genre code, from our own genre dictionary."""
     rev = {}
@@ -234,6 +249,7 @@ def main():
     items = data.get("items") or []
     by = {str(x.get("code") or "").upper(): x for x in items}
     canon_codes = {canon_code(c) for c in by}
+    allowlist = load_original_allowlist()
     genre_rev = genre_reverse_map(data)
     used_keys = set()
     for it in items:
@@ -310,6 +326,9 @@ def main():
                                     used_keys.add(k)
                             stats["filled_link"] = stats.get("filled_link", 0) + 1
                             changed_any = True
+                    continue
+                if allowlist is not None and canon_code(code) not in allowlist:
+                    stats["skipped_not_in_original"] = stats.get("skipped_not_in_original", 0) + 1
                     continue
                 raw_links = links_of(si)
                 kept = []

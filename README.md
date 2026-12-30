@@ -8,10 +8,11 @@
 
 ## 数据来源与同步管线
 
-本站只收录 **LTX 资源**。带链接的新条目按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；带完整标题等元数据的“待确认”作品（`pending` / `linkPending`）也会先入库，后续同步一旦在镜像或每日快照中发现其链接会自动补链并转为已确认。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
+本站只收录 **LTX 资源**。目录的番号集合、状态统计（`pending` 650 / 已确认 15,808）与元数据以原站当前快照为准：`data/movies.json` 共 **16,458 条**，与原站 sitemap 完全一致。带链接的新条目按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；原站尚未取得真实链接的条目保留原站元数据并标记 `hasLink:false` / `linkPending:true`（不显示复制/下载按钮），后续同步从每日 CSV、镜像或 LTX 磁力源补到链接后自动恢复。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
 
 | 来源 | 用途 | 方式 |
 | --- | --- | --- |
+| `ltxlib.dpdns.org`（原站；普通 Chrome 通过 Turnstile 后读取加密 API） | **1:1 元数据基准**：全部 16,458 个番号、标题/中文标题/演员/题材/封面/截图/字幕/评分/`pending` 状态、`resources` 列表等 | `/api/items/query` 分页快照写入 `data/movies.json`；`data/original-codes.json` 保存原站 16,458 个番号白名单，`sync_ltx_catalogue.py` / `merge_mirror_snapshots.py` 不再新增白名单外的番号；原站真实下载链接通过 `/api/resources/claim` 领取（访客每日额度 60/IP）及公开 LTX 磁力源补充 |
 | [liqman/ltx-catalogue](https://github.com/liqman/ltx-catalogue) | 每日 LTX 全量目录快照（主数据源） | 拉取 `data/ltx_catalogue.csv`，增量合并、链接按指纹去重 |
 | [ixjx/my-ltx-hub](https://github.com/ixjx/my-ltx-hub)、[DowenAI/jasna-ltx-site](https://github.com/DowenAI/jasna-ltx-site)、[jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site) | 镜像目录（补齐缺失字段/新增链接） | 拉取各自 `data/movies.json`，只补空白字段，新增资源去重 |
 | [xiaoma404/my-ltx-hub](https://github.com/xiaoma404/my-ltx-hub) | 完整目录镜像（含待确认作品的元数据） | 拉取 `data/movies.json`，补齐既有作品空白字段；新增带标题的待确认作品（无链接时 `pending=true`），题材标签映射回官方 `cX=Y` 分类代码，番号按零填充规范化去重 |

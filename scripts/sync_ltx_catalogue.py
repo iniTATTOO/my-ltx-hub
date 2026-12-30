@@ -59,6 +59,26 @@ def clean_code(value) -> str:
     return value if value and CODE_RE.fullmatch(value) else ""
 
 
+def norm_code(value: str) -> str:
+    c = clean_code(value).upper()
+    m = re.match(r"^([A-Z0-9]+)-(\d+)$", c)
+    return m.group(1) + "-" + str(int(m.group(2))) if m else c
+
+
+def load_original_allowlist():
+    """Optional 1:1 code allow-list harvested from the original site."""
+    path = Path(__file__).resolve().parent.parent / "data" / "original-codes.json"
+    if not path.exists():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if isinstance(raw, list) and raw:
+        return {norm_code(str(x)) for x in raw if str(x).strip()}
+    return None
+
+
 def safe_url(value, *, allow_local_api: bool = False) -> str:
     if not isinstance(value, str):
         return ""
@@ -291,6 +311,10 @@ def apply_row(item: dict, row: dict, *, is_new: bool, stats: Counter, code: str 
             value = safe_text(value)
             if not value:
                 continue
+        # Existing records come from the original site snapshot (or richer
+        # mirrors); only fill blanks, never overwrite curated metadata.
+        if not is_new and item.get(key):
+            continue
         item[key] = value
 
     # Covers and screenshots are curated locally.  Upstream may use a smaller
@@ -306,7 +330,7 @@ def apply_row(item: dict, row: dict, *, is_new: bool, stats: Counter, code: str 
     actors_raw = (row.get("actors") or "").strip()
     if actors_raw:
         actors = clean_actor_list(actors_raw)
-        if actors:
+        if actors and (is_new or not item.get("actors")):
             item["actors"] = actors
 
     raw_links = [part.strip() for part in (row.get("links") or "").split(" | ") if part.strip()]
@@ -411,6 +435,10 @@ def main() -> int:
             raise ValueError(f"现有数据中有重复番号: {code}")
         items[code] = raw
     existing_count = len(items)
+    allowlist = load_original_allowlist()
+    norm_index: dict[str, str] = {}
+    for _c in items:
+        norm_index.setdefault(norm_code(_c), _c)
     key_owner: dict[str, str] = {}
     for c, existing in items.items():
         for link in clean_links(existing.get("links")):
@@ -457,14 +485,18 @@ def main() -> int:
             continue
         seen_csv.add(code)
 
-        if code in items:
-            item = items[code]
+        target_code = code if code in items else norm_index.get(norm_code(code))
+        if target_code is not None:
+            item = items[target_code]
             before = json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            apply_row(item, row, is_new=False, stats=stats, code=code, key_owner=key_owner)
+            apply_row(item, row, is_new=False, stats=stats, code=target_code, key_owner=key_owner)
             after = json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             if after != before:
-                changed_codes.append(code)
+                changed_codes.append(target_code)
         else:
+            if allowlist is not None and norm_code(code) not in allowlist:
+                stats["skipped_not_in_original"] += 1
+                continue
             item = new_item_template()
             apply_row(item, row, is_new=True, stats=stats, code=code, key_owner=None)
             if not item.get("links"):
@@ -496,6 +528,7 @@ def main() -> int:
                 if k:
                     key_owner[k] = code
             items[code] = item
+            norm_index.setdefault(norm_code(code), code)
             new_codes.append(code)
 
     final_items = sorted(
@@ -546,6 +579,7 @@ def main() -> int:
             "skipped_unlinked_new_items": stats["skipped_unlinked"],
             "skipped_duplicate_resources": stats["skipped_duplicate_resources"],
             "skipped_duplicate_resource_items": stats["skipped_duplicate_items"],
+            "skipped_not_in_original": stats.get("skipped_not_in_original", 0),
         },
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
