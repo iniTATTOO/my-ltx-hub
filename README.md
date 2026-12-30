@@ -35,6 +35,7 @@
 - `/movie/<CODE>`：详情页 SSR（不存在返回 404）；
 - `/playlist`：片单广场 SSR；`/sitemap.xml` 动态站点地图；`/robots.txt`。
 - `/api/crypto/session`：ECDH P-256 握手；其余带 `X-LTX-Session` / `X-LTX-Request` 的 `/api/*` 请求由 `functions/_lib/orig_api.js` 处理，使用 HKDF-SHA256 → AES-256-GCM 加密响应（`ltx-api-response-v1`）。评论、反馈、投稿等写入 `LTX_KV`。
+- **下载链接协议**：与原站一致，`/api/items*`（query/batch）返回的条目 `link` 恒为空字符串，客户端按 `linkId`/`linkName` 懒加载；真实链接仅通过 `/api/resources/claim` 返回（无链接条目 `hasLink:false`，不会显示复制/下载按钮）。
 - **片单（`/api/lists*`）**：完整匿名编辑密钥（`editKey`）模型，KV 存储。支持创建、更新、增删作品、删除、点赞；查询 `scope=public|mine|saved`，`mine` 支持 `X-LTX-Edit-Keys` 及登录账号（`authorUid`）两种归属识别，并支持 `code` 探针（`probe`）。公开片单同步合并进 `/playlist` SSR。
 - **账号与云同步（`/api/auth/*`、`/api/me/*`）**：KV 用户记录 + HMAC 签名 HttpOnly Cookie（`ltx_u`）+ 服务端会话表（`usess:<uid>:<sid>`），PBKDF2-SHA256 密码哈希。支持注册、登录、登出、签到（+2 贡献值，连续 7/30 天加成）、昵称、修改密码、重置密码、会话吊销、恢复码（26 位，`sync-code/rotate`、`recover`）、绑定邮箱、`/api/auth/me`。云同步按 `kind+key` 存储带游标（`cursor`）的增量集合，支持 `/api/me/state?since=N`、`/api/me/sync`（含冲突时回传服务端权威行）与 `/api/me/migrate`（`merge`/`replace` 全量迁移）。注册/绑定邮箱按原前端域名白名单校验（禁用 `+` 别名）。
 - **加密响应格式**：`/api/items*` 与 `/api/lists*` 支持 `X-LTX-Accept-Format: bin-v2` 二进制密文（`application/vnd.ltx.encrypted+bin`，≥1KB 时 gzip）；其余接口返回 v1 JSON 密文（`application/vnd.ltx.encrypted+json`）。登录/注册/恢复等接口通过密文响应同时下发 `Set-Cookie`。
