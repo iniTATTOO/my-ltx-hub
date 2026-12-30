@@ -609,6 +609,7 @@ async function handleComments(method, url, request, env, body) {
         liked: [],
         scoredLikers: [],
         likes: 0,
+        baseScored: false,
         created_at: id,
       };
       return { status: 200, data: commentPublic(item, client, accountUid, account) };
@@ -631,12 +632,34 @@ async function handleComments(method, url, request, env, body) {
       liked: [],
       scoredLikers: [],
       likes: 0,
+      baseScored: false,
       created_at: Date.now(),
     };
+    let authorView = account;
+    if (account && commentBodyLength(text) >= 15) {
+      let claimed = false;
+      try {
+        claimed = await claimCommentScoreSlot(env, item);
+        if (claimed) {
+          const updated = await adjustCommentAuthorScore(env, account.uid, 1);
+          if (updated) {
+            item.baseScored = true;
+            item.authorLevel = commentAuthorLevel(updated);
+            authorView = updated;
+          } else {
+            await releaseCommentScoreSlot(env, item);
+          }
+        }
+      } catch (_) {
+        if (claimed) {
+          try { await releaseCommentScoreSlot(env, item); } catch (_) {}
+        }
+      }
+    }
     await KV.put('comment:' + code + ':' + id, JSON.stringify(item));
     await KV.put('idx:comment:' + id, 'comment:' + code + ':' + id);
     await KV.put('cooldown:' + client, String(Date.now()), { expirationTtl: 120 });
-    return { status: 200, data: commentPublic(item, client, accountUid, account) };
+    return { status: 200, data: commentPublic(item, client, accountUid, authorView) };
   }
   if (url.pathname === '/api/comments/like' && method === 'POST') {
     const b = body || {};
@@ -722,7 +745,8 @@ async function handleComments(method, url, request, env, body) {
     const authorUid = String(item.authorUid || '');
     if (authorUid) {
       const scored = normalizeCommentLikers(item.scoredLikers);
-      if (scored.length) await adjustCommentAuthorScore(env, authorUid, -scored.length * 0.5);
+      const base = item.baseScored ? 1 : 0;
+      if (base || scored.length) await adjustCommentAuthorScore(env, authorUid, -(base + scored.length * 0.5));
       await releaseCommentScoreSlot(env, item);
     }
     await KV.delete(fullKey);
@@ -895,6 +919,9 @@ const LIST_PREFIX = 'ulist:';
 const LIST_LIKE_PREFIX = 'ulike:';
 const LIST_ID_CHARS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LIST_EDIT_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+const LIST_SCORE_MIN_ITEMS = 10;
+const LIST_SCORE_BASE = 2;
+const LIST_SCORE_LIKE = 0.5;
 
 function randChars(alphabet, len) {
   const bytes = crypto.getRandomValues(new Uint8Array(len));
@@ -982,7 +1009,7 @@ function listCovers(catalog, items) {
 function kvListMeta(rec, opts) {
   const client = (opts && opts.client) || '';
   const editKeys = (opts && opts.editKeys) || null;
-  const likedBy = Array.isArray(rec.likedBy) ? rec.likedBy : [];
+  const likedBy = normalizeCommentLikers(rec.likedBy);
   return {
     id: rec.id,
     title: rec.title || '',
@@ -990,7 +1017,7 @@ function kvListMeta(rec, opts) {
     visibility: rec.visibility === 'public' ? 'public' : 'unlisted',
     itemCount: Array.isArray(rec.items) ? rec.items.length : Number(rec.itemCount) || 0,
     likes: (Number(rec.baseLikes) || 0) + likedBy.length,
-    liked: client ? likedBy.indexOf(client) !== -1 : false,
+    liked: commentHasLiked(likedBy, client, opts && opts.authUid),
     mine: !!((rec.editKey && editKeys && editKeys[rec.id] === rec.editKey) || ((opts && opts.authUid) && rec.authorUid === opts.authUid)),
     authorUid: rec.authorUid || '',
     authorName: rec.authorName || '',
@@ -1036,17 +1063,17 @@ async function kvPublicRecords(env) {
   return out;
 }
 
-async function seedListMeta(env, seed, client) {
+async function seedListMeta(env, seed, client, authUid) {
   let likedBy = [];
   if (env && env.LTX_KV) {
     try {
       const ov = await env.LTX_KV.get(LIST_LIKE_PREFIX + seed.id, 'json');
-      if (ov && Array.isArray(ov.likedBy)) likedBy = ov.likedBy;
+      if (ov && Array.isArray(ov.likedBy)) likedBy = normalizeCommentLikers(ov.likedBy);
     } catch (_) {}
   }
   return Object.assign({}, seed, {
     likes: (Number(seed.likes) || 0) + likedBy.length,
-    liked: client ? likedBy.indexOf(client) !== -1 : false,
+    liked: commentHasLiked(likedBy, client, authUid),
     mine: false,
   });
 }
@@ -1057,6 +1084,69 @@ async function fullListData(catalog, rec, opts) {
   const out = Object.assign({}, meta, { items });
   if (opts && opts.includeEditKey && rec.editKey) out.editKey = rec.editKey;
   return out;
+}
+
+function listScoreTarget(rec) {
+  if (!rec || rec.visibility !== 'public') return 0;
+  if (!Array.isArray(rec.items) || rec.items.length < LIST_SCORE_MIN_ITEMS) return 0;
+  const likes = normalizeCommentLikers(rec.likedBy).length;
+  return Math.round((LIST_SCORE_BASE + likes * LIST_SCORE_LIKE) * 10) / 10;
+}
+
+// Bring a list's contribution award in line with its current visibility,
+// item count and unique likes.  The list stores the amount already settled in
+// rewardTotal so every reward/deduction is applied at most once.
+async function reconcileListScore(env, rec, opts) {
+  if (!rec || !rec.id || !env || !env.LTX_KV) return false;
+  const authorUid = String(rec.authorUid || '');
+  if (!authorUid) return false;
+  const user = await readUser(env, authorUid);
+  if (!user) return false;
+  user.awarded = user.awarded && typeof user.awarded === 'object' ? user.awarded : {};
+  user.contribution = user.contribution && typeof user.contribution === 'object' ? user.contribution : {};
+  let delta = 0;
+  let prior = Number(rec.rewardTotal);
+  if (!Number.isFinite(prior)) prior = 0;
+  if (rec.rewardVersion !== 2) {
+    if (!user.awarded.publicListV2) {
+      // Older clone versions gave one flat +2 for the first public list
+      // regardless of its size.  Take that legacy award back once before the
+      // exact 10-item / per-like model starts tracking this list.
+      if (user.awarded.publicList) delta -= LIST_SCORE_BASE;
+      user.awarded.publicListV2 = true;
+    }
+    prior = 0;
+  }
+  const target = opts && opts.deleted ? 0 : listScoreTarget(rec);
+  delta = Math.round((delta + target - prior) * 10) / 10;
+  if (delta) {
+    const score = Number(user.contribution.score) || 0;
+    user.contribution.score = Math.max(0, Math.round((score + delta) * 10) / 10);
+  }
+  rec.rewardVersion = 2;
+  rec.rewardTotal = target;
+  await writeUser(env, user);
+  return delta !== 0;
+}
+
+function applyListLike(likedBy, client, authUid, like) {
+  const guestKey = commentLikerKey(client, '');
+  const accountKey = commentLikerKey(client, authUid);
+  const activeKey = accountKey || guestKey;
+  if (like) {
+    if (activeKey && likedBy.indexOf(activeKey) === -1) {
+      const gi = authUid && guestKey ? likedBy.indexOf(guestKey) : -1;
+      if (gi !== -1) likedBy[gi] = activeKey;
+      else likedBy.push(activeKey);
+    }
+  } else if (activeKey) {
+    const targets = authUid ? [accountKey, guestKey] : [guestKey];
+    for (const key of targets) {
+      const idx = likedBy.indexOf(key);
+      if (idx !== -1) likedBy.splice(idx, 1);
+    }
+  }
+  return likedBy;
 }
 
 async function handleLists(method, url, request, env, body) {
@@ -1134,7 +1224,7 @@ async function handleLists(method, url, request, env, body) {
     let items = [];
     if (scope === 'public') {
       const seed = await loadPublicLists(env, request);
-      for (const s of seed) items.push(await seedListMeta(env, s, client));
+      for (const s of seed) items.push(await seedListMeta(env, s, client, authUid));
       for (const rec of await kvPublicRecords(env)) items.push(kvListMeta(rec, metaOpts));
       if (q) {
         items = items.filter((x) => (String(x.title || '') + ' ' + String(x.description || '')).toLowerCase().indexOf(q) !== -1);
@@ -1154,7 +1244,7 @@ async function handleLists(method, url, request, env, body) {
       for (const id of ids) {
         const s = seed.find((x) => String(x.id) === id);
         if (s) {
-          items.push(await seedListMeta(env, s, client));
+          items.push(await seedListMeta(env, s, client, authUid));
           continue;
         }
         const rec = await readKvList(env, id);
@@ -1191,7 +1281,7 @@ async function handleLists(method, url, request, env, body) {
         const hit = catalog ? findItem(catalog, code) : null;
         if (hit) items.push(hit.item);
       }
-      const meta = await seedListMeta(env, found, client);
+      const meta = await seedListMeta(env, found, client, authUid);
       return { status: 200, data: Object.assign({}, meta, { items }) };
     }
     const rec = await readKvList(env, id);
@@ -1234,18 +1324,17 @@ async function handleLists(method, url, request, env, body) {
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
     if (authUid && authNow && authNow.user) {
       try {
-        if (!Array.isArray(authNow.user.ownedLists)) authNow.user.ownedLists = [];
-        authNow.user.ownedLists = authNow.user.ownedLists.filter((x) => x !== id).slice(-199);
-        authNow.user.ownedLists.push(id);
-        if (visibility === 'public' && !(authNow.user.awarded && authNow.user.awarded.publicList)) {
-          authNow.user.awarded = authNow.user.awarded || {};
-          authNow.user.awarded.publicList = true;
-          authNow.user.contribution = authNow.user.contribution || {};
-          authNow.user.contribution.score = (Number(authNow.user.contribution.score) || 0) + 2;
-        }
-        await writeUser(env, authNow.user);
+        const owner = (await readUser(env, authUid)) || authNow.user;
+        if (!Array.isArray(owner.ownedLists)) owner.ownedLists = [];
+        owner.ownedLists = owner.ownedLists.filter((x) => x !== id).slice(-199);
+        owner.ownedLists.push(id);
+        await writeUser(env, owner);
       } catch (_) {}
     }
+    try {
+      await reconcileListScore(env, rec);
+      await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    } catch (_) {}
     const data = await fullListData(catalog, rec, { client, editKeys, authUid, includeEditKey: true });
     data.mine = true;
     return { status: 200, data };
@@ -1274,6 +1363,9 @@ async function handleLists(method, url, request, env, body) {
     rec.covers = listCovers(catalog, rec.items || []);
     rec.version = Number(rec.version) + 1;
     rec.updatedAt = Date.now();
+    try {
+      await reconcileListScore(env, rec);
+    } catch (_) {}
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
     const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
@@ -1310,6 +1402,9 @@ async function handleLists(method, url, request, env, body) {
     rec.covers = listCovers(catalog, items);
     rec.version = Number(rec.version) + 1;
     rec.updatedAt = Date.now();
+    try {
+      await reconcileListScore(env, rec);
+    } catch (_) {}
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
     const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
@@ -1323,16 +1418,20 @@ async function handleLists(method, url, request, env, body) {
     const ek = cleanListEditKey(b.editKey || '') || headerKey;
     const ownedByAccount = !!(authUid && rec.authorUid === authUid);
     if (!ownedByAccount && (!ek || ek !== rec.editKey)) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    try {
+      await reconcileListScore(env, rec, { deleted: true });
+    } catch (_) {}
     await KV.delete(LIST_PREFIX + id);
     try {
       await KV.delete(LIST_LIKE_PREFIX + id);
     } catch (_) {}
-    if (authUid && authNow && authNow.user && Array.isArray(authNow.user.ownedLists)) {
-      try {
-        authNow.user.ownedLists = authNow.user.ownedLists.filter((x) => x !== id);
-        await writeUser(env, authNow.user);
-      } catch (_) {}
-    }
+    try {
+      const owner = await readUser(env, rec.authorUid);
+      if (owner && Array.isArray(owner.ownedLists) && owner.ownedLists.indexOf(id) !== -1) {
+        owner.ownedLists = owner.ownedLists.filter((x) => x !== id);
+        await writeUser(env, owner);
+      }
+    } catch (_) {}
     return { status: 200, data: { ok: true } };
   }
 
@@ -1344,26 +1443,31 @@ async function handleLists(method, url, request, env, body) {
     const seed = await loadPublicLists(env, request);
     const s = seed.find((x) => String(x.id) === id);
     if (s) {
+      if (like && authUid && String(s.authorUid || '') === authUid) {
+        return { status: 403, data: { error: '不能给自己点赞', reason: 'own' } };
+      }
       let ov = null;
       try {
         ov = await KV.get(LIST_LIKE_PREFIX + id, 'json');
       } catch (_) {}
-      const likedBy = ov && Array.isArray(ov.likedBy) ? ov.likedBy.slice() : [];
-      const has = likedBy.indexOf(cl) !== -1;
-      if (like && !has) likedBy.push(cl);
-      else if (!like && has) likedBy.splice(likedBy.indexOf(cl), 1);
+      const likedBy = normalizeCommentLikers(ov && ov.likedBy);
+      applyListLike(likedBy, cl, authUid, like);
       await KV.put(LIST_LIKE_PREFIX + id, JSON.stringify({ likedBy }));
-      return { status: 200, data: { likes: (Number(s.likes) || 0) + likedBy.length, liked: likedBy.indexOf(cl) !== -1 } };
+      return { status: 200, data: { likes: (Number(s.likes) || 0) + likedBy.length, liked: commentHasLiked(likedBy, cl, authUid) } };
     }
     const rec = await readKvList(env, id);
     if (!rec) return { status: 404, data: { reason: 'notFound' } };
-    const likedBy = Array.isArray(rec.likedBy) ? rec.likedBy.slice() : [];
-    const has = likedBy.indexOf(cl) !== -1;
-    if (like && !has) likedBy.push(cl);
-    else if (!like && has) likedBy.splice(likedBy.indexOf(cl), 1);
+    if (like && ((authUid && rec.authorUid === authUid) || (rec.client && rec.client === cl))) {
+      return { status: 403, data: { error: '不能给自己点赞', reason: 'own' } };
+    }
+    const likedBy = normalizeCommentLikers(rec.likedBy);
+    applyListLike(likedBy, cl, authUid, like);
     rec.likedBy = likedBy;
+    try {
+      await reconcileListScore(env, rec);
+    } catch (_) {}
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
-    return { status: 200, data: { likes: (Number(rec.baseLikes) || 0) + likedBy.length, liked: likedBy.indexOf(cl) !== -1 } };
+    return { status: 200, data: { likes: (Number(rec.baseLikes) || 0) + likedBy.length, liked: commentHasLiked(likedBy, cl, authUid) } };
   }
 
   return { status: 404, data: { reason: 'notFound' } };
