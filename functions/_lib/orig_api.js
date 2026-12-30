@@ -1627,26 +1627,30 @@ async function handleContributionAdmin(method, url, env, body) {
     const limitRaw = parseInt(url.searchParams.get('limit') || '20', 10);
     const limit = Math.min(100, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 20));
     const prefix = kind === 'submission' ? 'submission:' : 'feedback:';
+    // Submission ids are deterministic hashes, so KV key order is unrelated to
+    // creation time.  Lists therefore have to scan all matching records before
+    // selecting the newest ones (a previous 200-record prefix missed new rows).
+    const keys = await listKeys(KV, prefix);
     const items = [];
-    let cursor;
-    let scanned = 0;
-    for (let pageNo = 0; pageNo < 25 && items.length < 200; pageNo++) {
-      const listOptions = { prefix, limit: 1000 };
-      if (cursor) listOptions.cursor = cursor;
-      const page = await KV.list(listOptions);
-      for (const key of page.keys || []) {
-        scanned++;
-        const rec = await KV.get(key.name, 'json');
+    for (let i = 0; i < keys.length; i += 50) {
+      const batch = keys.slice(i, i + 50);
+      const rows = await Promise.all(batch.map(async (name) => {
+        try { return await KV.get(name, 'json'); } catch (_) { return null; }
+      }));
+      for (const rec of rows) {
         if (!rec || rec.status !== 'pending') continue;
         if (kind === 'feedback' && !(Array.isArray(rec.links) && rec.links.length)) continue;
         items.push(rec);
-        if (items.length >= 200) break;
       }
-      if (page.list_complete || !page.cursor || page.cursor === cursor) break;
-      cursor = page.cursor;
     }
-    items.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
-    return { status: 200, data: { ok: true, kind, scanned, total: items.length, items: items.slice(0, limit) } };
+    const createdAt = (rec) => {
+      const t = Date.parse(String((rec && rec.created_at) || ''));
+      if (Number.isFinite(t)) return t;
+      const n = Number(rec && rec.id);
+      return Number.isFinite(n) ? (n > 1e15 ? Math.floor(n / 1000) : n) : 0;
+    };
+    items.sort((a, b) => createdAt(b) - createdAt(a) || Number(b.id || 0) - Number(a.id || 0));
+    return { status: 200, data: { ok: true, kind, scanned: keys.length, total: items.length, items: items.slice(0, limit) } };
   }
 
   return null;
