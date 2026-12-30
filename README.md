@@ -8,11 +8,11 @@
 
 ## 数据来源与同步管线
 
-本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,816 条全部带真实链接**的作品并会继续增长。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
+本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,940 条全部带真实链接**的作品并会继续增长（2026-12-30 通过原站登录账号额度领取新增 120 条）。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
 
 | 来源 | 用途 | 方式 |
 | --- | --- | --- |
-| `ltxlib.dpdns.org`（原站；普通 Chrome 通过 Turnstile 后读取加密 API） | 高质量**元数据基准**（标题/中文标题/演员/题材/封面/截图/字幕/评分/`pending`/`resources` 等）与额外的真实链接领取渠道 | `/api/items/query` 分页快照作为元数据来源；只保留已取得真实链接的作品，原站真实下载链接通过 `/api/resources/claim` 领取（访客每日额度 60/IP）补充到目录 |
+| `ltxlib.dpdns.org`（原站；普通 Chrome 通过 Turnstile 后读取加密 API） | 高质量**元数据基准**（标题/中文标题/演员/题材/封面/截图/字幕/评分/`pending`/`resources` 等）与额外的真实链接领取渠道 | `/api/items/query` 分页快照作为元数据来源；只保留已取得真实链接的作品，原站真实下载链接通过 `/api/resources/claim` 领取（游客 60/IP/日；登录账号按等级，Lv.1 为 120/日，按账号独立计数）补充到目录。2026-12-30 已用登录账号额度成功领取并新增 120 条（112 ed2k、8 磁力） |
 | [liqman/ltx-catalogue](https://github.com/liqman/ltx-catalogue) | 每日 LTX 全量目录快照（主数据源） | 拉取 `data/ltx_catalogue.csv`，增量合并、链接按指纹去重 |
 | [ixjx/my-ltx-hub](https://github.com/ixjx/my-ltx-hub)、[DowenAI/jasna-ltx-site](https://github.com/DowenAI/jasna-ltx-site)、[jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site) | 镜像目录（补齐缺失字段/新增链接） | 拉取各自 `data/movies.json`，只补空白字段，新增资源去重 |
 | [pcshmily/my-ltx-site](https://github.com/pcshmily/my-ltx-site)、[qun950303/jasna-ltx](https://github.com/qun950303/jasna-ltx)、[LargeFace/jasna-ltx](https://github.com/LargeFace/jasna-ltx)、[silent1214/jasna-ltx-mirror](https://github.com/silent1214/jasna-ltx-mirror)、[qw7843805/my-ltx-hub](https://github.com/qw7843805/my-ltx-hub) | 扩展镜像渠道（补齐标题/演员/片商/日期/封面/评分等空白字段；只新增带链接作品） | 拉取各自 `data/movies.json`，仅填空白字段，按 ed2k/magnet 指纹与番号去重 |
@@ -20,13 +20,13 @@
 | [violxzw/ltx-hub](https://github.com/violxzw/ltx-hub)、[ljc160200407-del/Jasna-LTX](https://github.com/ljc160200407-del/Jasna-LTX)、[fe1lowkm1/my-ltx-hub](https://github.com/fe1lowkm1/my-ltx-hub)、[longsu2122-ctrl/my-ltx-hub](https://github.com/longsu2122-ctrl/my-ltx-hub)、[Jiwxan/jasna-ltx-site](https://github.com/Jiwxan/jasna-ltx-site)、[IYCH33/jasna-ltx-site](https://github.com/IYCH33/jasna-ltx-site)、[mbgmbgmbg/mbgmbgmbg.github.io](https://github.com/mbgmbgmbg/mbgmbgmbg.github.io)、[zccguagua/my-ltx-hub](https://github.com/zccguagua/my-ltx-hub)、[aaaisan/my-ltx-hub](https://github.com/aaaisan/my-ltx-hub)、[tanyi0815/ltx-zysync-hub](https://github.com/tanyi0815/ltx-zysync-hub)、[qwasddd/ltx-site-fnos](https://github.com/qwasddd/ltx-site-fnos)、[zybzhong/my-ltx-hub](https://github.com/zybzhong/my-ltx-hub)、[ilanlande/my-ltx-hub](https://github.com/ilanlande/my-ltx-hub) | 元数据镜像（只补既有作品的评分/票数/中文标题/演员等空白字段） | `merge_mirror_snapshots.py` 的 `metadata_only` 模式：**绝不新增条目、不新增/替换链接**，只填空白字段、按番号去重；这些目录混有非 LTX 条目，因此只作为元数据来源 |
 | `sukebei.nyaa.si`（仅标题含 LTX 的发布） | 给缺链作品补 LTX 磁力链接；新增所有发现的 LTX 作品（不要求原站收录） | `scripts/sync_nyaa_ltx.py`：多排序 + 番号前缀搜索发现 LTX 种子，按 btih 与规范化番号去重；缺链作品自动补磁力链；新番号优先查原站 SSR 取元数据，原站没有时用种子标题建简化条目（后续由 JavDB 等补齐）；发现结果缓存于 `data/nyaa-ltx-cache.json`。本地可经系统代理运行：`LTX_PROXY=http://127.0.0.1:7897 python scripts/sync_nyaa_ltx.py` |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
-| `javdb.com` / `javdb570.com` | 补全既有作品的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 详情页 `/v/<vid>` 与搜索 `/search?q=<code>`，仅精确番号匹配、仅填空白字段、限速缓存；已知视频 ID 优先；工作流先做已知 ID 详情回填，再在配置仓库 Secret `JAVDB_COOKIE` 时以 `--no-vid-only` 尝试解析缺 ID 作品（未配置则跳过；游客搜索遇登录/限流页自动停止）。可选用已登录浏览器导出的 Cookie（`JAVDB_COOKIE_FILE` / `--cookie-file`，支持 JSON、Netscape 或 `name=value; ...`，或 `JAVDB_COOKIE` 环境变量），Cookie 仅在请求中使用，不写入目录、缓存或仓库 |
+| `javdb.com` / `javdb570.com` | 补全既有作品已公开的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 仅匿名访问公开详情页 `/v/<vid>`，不登录、不发送账号 Cookie；只填空白字段、按已知视频 ID 限速缓存。**不再执行按番号批量搜索，也不使用或配置 JavDB 登录 Cookie**；JavDB 搜索补齐已停用 |
 | `www.javbus.com` | 补全缺少 JavDB 视频 ID 作品的题材、演员、片商、导演、日期、封面 | `scripts/fill_javbus_gaps.py`：抓取详情页 `/CODE`，类别标签映射回官方题材代码，仅填空白字段，逐条限速并缓存于 `data/javbus-gap-cache.json`；无 JavBus 链接的作品按番号 `/CODE` 直查（404 记录 7 天负缓存）；支持代理（`JAVBUS_PROXY` / `HTTPS_PROXY`） |
 | `www.subtitlecat.com` | 补全中文字幕下载链接 | 搜索页 + 字幕页，完整番号匹配且仅接受 zh-CN / zh-TW / chs |
 | `cf.javfree.me` | 补全长截图 | 探测 `HLIC/<CODE>-demosaic.jpeg`，经 `/api/img` 代理 |
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |
 
-同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；sukebei LTX 补链、JavDB / JavBus 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。
+同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；sukebei LTX 补链、公开 JavDB / JavBus 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。JavDB 只匿名访问公开页面，不使用账号 Cookie。每次构建前由 `scripts/audit_catalog.py` 校验硬性规则（全部有链、无重复番号/指纹、无坏题材、无占位封面），审计不通过时工作流不会提交目录。
 
 > 渠道准入核验：`qiucx/my-ltx-hub` 的 133 条新增作品经 sukebei 种子标题核验为普通 JAV（`[Reducing Mosaic]`/`[FHD]`/WEB-DL 等，无 LTX 标识），已拒绝新增；`Keylee1989/avplay-plus` 中 4,260 条 LTX 标记资源与现有目录的番号和 ed2k 指纹完全重复，无新增。无链接或非 LTX 资源一律不入库。
 
@@ -41,7 +41,7 @@
 - `/playlist`：片单广场 SSR；`/sitemap.xml` 动态站点地图；`/robots.txt`。
 - `/api/crypto/session`：ECDH P-256 握手；其余带 `X-LTX-Session` / `X-LTX-Request` 的 `/api/*` 请求由 `functions/_lib/orig_api.js` 处理，使用 HKDF-SHA256 → AES-256-GCM 加密响应（`ltx-api-response-v1`）。评论、反馈、投稿等写入 `LTX_KV`。
 - **下载链接协议**：与原站一致，`/api/items*`（query/batch）返回的条目 `link` 恒为空字符串，客户端按 `linkId`/`linkName` 懒加载；真实链接仅通过 `/api/resources/claim` 返回（无链接条目 `hasLink:false`，不会显示复制/下载按钮）。
-- **每日领取额度**：与原站一致，`/api/resources/claim` 对每个 IP 每日限领 60 部（同一作品当天重复领取不重复计数），返回 `quota` / `newlyClaimed` / `releaseToken`；超额返回 429 `dailyQuotaExceeded`。`/api/auth/me` 返回当前 `resourceQuota`（每日 0 点重置）。`/api/resources/release` 校验 5 分钟有效的签名 `releaseToken` 并退还对应番号的当日额度（无效凭证 403 `invalidToken`，参数缺失 400 `invalidRelease`）。
+- **每日领取额度（按等级）**：与原站客户端表一致，游客（tier 0）每 IP 每日 60 部；登录账号按贡献等级为 Lv.1 120、Lv.2 240、Lv.3 480、Lv.4 960、Lv.5 1920、Lv.6 不限（等级阈值 0/50/200/500/1200/3000 贡献值），领取计数按账号独立。同一作品当天重复领取不重复计数，返回 `quota` / `newlyClaimed` / `releaseToken`；超额返回 429 `dailyQuotaExceeded`。`/api/auth/me` 返回当前 `resourceQuota`（每日 UTC+8 0 点重置）。`releaseToken` 绑定领取者（账号或游客 IP），`/api/resources/release` 校验 5 分钟有效的签名并退还对应番号的当日额度（无效凭证 403 `invalidToken`，参数缺失 400 `invalidRelease`）。
 - **链接异常反馈**：`/api/feedback`（`reason=bad_link`）记录各链接的异常反馈并按客户端去重（重复 409）；`/api/feedback/link-status?code=<CODE>&client=<ID>` 返回 `counts` 与当前客户端 `reported`；`/api/feedback/link-cancel` 取消反馈。`/api/status`、`/api/health`、`/api/version` 与 `/api/v2/*` 管理接口和原站一样需要 `Authorization: Bearer <ADMIN_TOKEN>`（未建立加密会话返回 428，未配置或凭证错误返回 401）；授权后 `/api/v2/app/version` 与 `/api/version` 返回 `{ok:true,version:"v4.6.0"}`。
 - **片单（`/api/lists*`）**：完整匿名编辑密钥（`editKey`）模型，KV 存储。支持创建、更新、增删作品、删除、点赞；查询 `scope=public|mine|saved`，`mine` 支持 `X-LTX-Edit-Keys` 及登录账号（`authorUid`）两种归属识别，并支持 `code` 探针（`probe`）。公开片单同步合并进 `/playlist` SSR。
 - **账号与云同步（`/api/auth/*`、`/api/me/*`）**：KV 用户记录 + HMAC 签名 HttpOnly Cookie（`ltx_u`）+ 服务端会话表（`usess:<uid>:<sid>`），PBKDF2-SHA256 密码哈希。支持注册、登录、登出、签到（+2 贡献值，连续 7/30 天加成）、昵称、修改密码、重置密码、会话吊销、恢复码（26 位，`sync-code/rotate`、`recover`）、绑定邮箱、`/api/auth/me`。云同步按 `kind+key` 存储带游标（`cursor`）的增量集合，支持 `/api/me/state?since=N`、`/api/me/sync`（含冲突时回传服务端权威行）与 `/api/me/migrate`（`merge`/`replace` 全量迁移）。注册/绑定邮箱按原前端域名白名单校验（禁用 `+` 别名）。
