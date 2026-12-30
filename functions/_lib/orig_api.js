@@ -33,6 +33,33 @@ const SESSION_MEM = new Map();
 const SESSION_CACHE = new Map();
 const CATALOG_RESPONSE_MODES = ['page', 'similar', 'downloadedCount'];
 
+// Cloudflare KV rejects writes to the same key more than once per second with
+// HTTP 429.  Contribution updates and rapid like/unlike actions touch a shared
+// user, comment or list key, so retry those writes with a short backoff instead
+// of surfacing a transient server error to the user.
+function isKvRateLimit(err) {
+  return /(?:^|\D)429(?:\D|$)|too many requests|rate.?limit/i.test(String((err && err.message) || err || ''));
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function kvPut(KV, key, value, options) {
+  if (!KV) return false;
+  let delay = 1100;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await KV.put(key, value, options);
+      return true;
+    } catch (e) {
+      if (attempt >= 3 || !isKvRateLimit(e)) throw e;
+      await sleepMs(delay);
+      delay = Math.min(3000, delay + 500);
+    }
+  }
+}
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
@@ -516,7 +543,7 @@ async function claimCommentScoreSlot(env, item) {
   if (ledger.works[item.code] || (Number(ledger.count) || 0) >= 10) return false;
   ledger.works[item.code] = item.id;
   ledger.count = (Number(ledger.count) || 0) + 1;
-  await KV.put(key, JSON.stringify(ledger));
+  await kvPut(KV, key, JSON.stringify(ledger));
   return true;
 }
 
@@ -529,7 +556,7 @@ async function releaseCommentScoreSlot(env, item) {
   delete ledger.works[item.code];
   ledger.count = Math.max(0, (Number(ledger.count) || 0) - 1);
   if (!ledger.count && !Object.keys(ledger.works).length) await KV.delete(key);
-  else await KV.put(key, JSON.stringify(ledger));
+  else await kvPut(KV, key, JSON.stringify(ledger));
 }
 
 function commentPublic(v, client, authUid, author) {
@@ -656,9 +683,9 @@ async function handleComments(method, url, request, env, body) {
         }
       }
     }
-    await KV.put('comment:' + code + ':' + id, JSON.stringify(item));
-    await KV.put('idx:comment:' + id, 'comment:' + code + ':' + id);
-    await KV.put('cooldown:' + client, String(Date.now()), { expirationTtl: 120 });
+    await kvPut(KV, 'comment:' + code + ':' + id, JSON.stringify(item));
+    await kvPut(KV, 'idx:comment:' + id, 'comment:' + code + ':' + id);
+    await kvPut(KV, 'cooldown:' + client, String(Date.now()), { expirationTtl: 120 });
     return { status: 200, data: commentPublic(item, client, accountUid, authorView) };
   }
   if (url.pathname === '/api/comments/like' && method === 'POST') {
@@ -723,7 +750,7 @@ async function handleComments(method, url, request, env, body) {
     item.liked = liked;
     item.scoredLikers = scored;
     item.likes = liked.length;
-    await KV.put(fullKey, JSON.stringify(item));
+    await kvPut(KV, fullKey, JSON.stringify(item));
     return { status: 200, data: { id: item.id, likes: item.likes, liked: commentHasLiked(liked, client, accountUid) } };
   }
   if (url.pathname === '/api/comments/delete' && method === 'POST') {
@@ -1321,7 +1348,7 @@ async function handleLists(method, url, request, env, body) {
       authorUid, authorName: authUid ? authName : '', authorLevel: authUid ? 1 : 0, covers: listCovers(catalog, items),
       version: 1, createdAt: now, updatedAt: now, editKey: randChars(LIST_EDIT_CHARS, 26), client,
     };
-    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    await kvPut(KV, LIST_PREFIX + id, JSON.stringify(rec));
     if (authUid && authNow && authNow.user) {
       try {
         const owner = (await readUser(env, authUid)) || authNow.user;
@@ -1333,7 +1360,7 @@ async function handleLists(method, url, request, env, body) {
     }
     try {
       await reconcileListScore(env, rec);
-      await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+      await kvPut(KV, LIST_PREFIX + id, JSON.stringify(rec));
     } catch (_) {}
     const data = await fullListData(catalog, rec, { client, editKeys, authUid, includeEditKey: true });
     data.mine = true;
@@ -1366,7 +1393,7 @@ async function handleLists(method, url, request, env, body) {
     try {
       await reconcileListScore(env, rec);
     } catch (_) {}
-    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    await kvPut(KV, LIST_PREFIX + id, JSON.stringify(rec));
     const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
     return { status: 200, data };
@@ -1405,7 +1432,7 @@ async function handleLists(method, url, request, env, body) {
     try {
       await reconcileListScore(env, rec);
     } catch (_) {}
-    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    await kvPut(KV, LIST_PREFIX + id, JSON.stringify(rec));
     const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
     return { status: 200, data };
@@ -1452,7 +1479,7 @@ async function handleLists(method, url, request, env, body) {
       } catch (_) {}
       const likedBy = normalizeCommentLikers(ov && ov.likedBy);
       applyListLike(likedBy, cl, authUid, like);
-      await KV.put(LIST_LIKE_PREFIX + id, JSON.stringify({ likedBy }));
+      await kvPut(KV, LIST_LIKE_PREFIX + id, JSON.stringify({ likedBy }));
       return { status: 200, data: { likes: (Number(s.likes) || 0) + likedBy.length, liked: commentHasLiked(likedBy, cl, authUid) } };
     }
     const rec = await readKvList(env, id);
@@ -1466,7 +1493,7 @@ async function handleLists(method, url, request, env, body) {
     try {
       await reconcileListScore(env, rec);
     } catch (_) {}
-    await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
+    await kvPut(KV, LIST_PREFIX + id, JSON.stringify(rec));
     return { status: 200, data: { likes: (Number(rec.baseLikes) || 0) + likedBy.length, liked: commentHasLiked(likedBy, cl, authUid) } };
   }
 
@@ -1589,7 +1616,7 @@ async function readUser(env, uid) {
 async function writeUser(env, user) {
   USER_CACHE.set(user.uid, user);
   if (env && env.LTX_KV) {
-    await env.LTX_KV.put('user:' + user.uid, JSON.stringify(user));
+    await kvPut(env.LTX_KV, 'user:' + user.uid, JSON.stringify(user));
   }
 }
 
