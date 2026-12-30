@@ -313,7 +313,7 @@ async function encryptedResponse(payload, status, ctx) {
     iv: b64u(iv),
     body: b64u(new Uint8Array(ct)),
   };
-  return new Response(JSON.stringify(envelope), {
+  const res = new Response(JSON.stringify(envelope), {
     status,
     headers: {
       'Content-Type': 'application/vnd.ltx.encrypted+json; charset=utf-8',
@@ -321,6 +321,8 @@ async function encryptedResponse(payload, status, ctx) {
       ...CORS,
     },
   });
+  for (const c of (ctx && ctx.cookies) || []) res.headers.append('Set-Cookie', c);
+  return res;
 }
 
 /**
@@ -368,7 +370,7 @@ async function encryptedBinResponse(payload, status, ctx) {
   out.set(sidBytes, 18);
   out.set(ridBytes, 18 + p);
   out.set(ct, 18 + p + m);
-  return new Response(out, {
+  const res = new Response(out, {
     status,
     headers: {
       'Content-Type': 'application/vnd.ltx.encrypted+bin',
@@ -376,6 +378,8 @@ async function encryptedBinResponse(payload, status, ctx) {
       ...CORS,
     },
   });
+  for (const c of (ctx && ctx.cookies) || []) res.headers.append('Set-Cookie', c);
+  return res;
 }
 
 // ---------------------------------------------------------------------------
@@ -692,7 +696,7 @@ function kvListMeta(rec, opts) {
     itemCount: Array.isArray(rec.items) ? rec.items.length : Number(rec.itemCount) || 0,
     likes: (Number(rec.baseLikes) || 0) + likedBy.length,
     liked: client ? likedBy.indexOf(client) !== -1 : false,
-    mine: !!(rec.editKey && editKeys && editKeys[rec.id] === rec.editKey),
+    mine: !!((rec.editKey && editKeys && editKeys[rec.id] === rec.editKey) || ((opts && opts.authUid) && rec.authorUid === opts.authUid)),
     authorUid: rec.authorUid || '',
     authorName: rec.authorName || '',
     authorLevel: Number(rec.authorLevel) || 0,
@@ -770,6 +774,13 @@ async function handleLists(method, url, request, env, body) {
   const headerKey = cleanListEditKey(request.headers.get('X-LTX-Edit-Key') || '');
   const b = body && typeof body === 'object' ? body : {};
   const client = str(url.searchParams.get('client') || b.client || request.headers.get('X-LTX-Client') || '', 128);
+  let authNow = null;
+  try {
+    authNow = await authUser(request, env);
+  } catch (_) {}
+  const authUid = authNow && authNow.user ? authNow.user.uid : '';
+  const authName = authNow && authNow.user ? String(authNow.user.displayName || '') : '';
+  const metaOpts = { client, editKeys, authUid };
 
   if (isListsRoot && method === 'GET') {
     const scope = url.searchParams.get('scope') || 'public';
@@ -783,18 +794,39 @@ async function handleLists(method, url, request, env, body) {
     const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
 
     if (scope === 'mine') {
+      const seen = new Set();
       const mineItems = [];
-      for (const id of Object.keys(editKeys).slice(0, 60)) {
-        const rec = await readKvList(env, id);
-        if (!rec || rec.editKey !== editKeys[id]) continue;
-        const meta = kvListMeta(rec, { client, editKeys });
+      const pushMine = (rec) => {
+        if (!rec || seen.has(rec.id)) return;
+        seen.add(rec.id);
+        const meta = kvListMeta(rec, metaOpts);
         meta.mine = true;
         if (codeFilter) {
           const hit = (rec.items || []).find((x) => x.code === codeFilter);
           meta.probe = { code: codeFilter, contains: !!hit, note: hit && hit.note ? hit.note : '' };
         }
         mineItems.push(meta);
+      };
+      for (const id of Object.keys(editKeys).slice(0, 60)) {
+        const rec = await readKvList(env, id);
+        if (!rec || rec.editKey !== editKeys[id]) continue;
+        pushMine(rec);
       }
+      if (authUid && KV && typeof KV.list === 'function') {
+        try {
+          let cursor = null;
+          for (let i = 0; i < 5; i++) {
+            const page = await KV.list(cursor ? { prefix: LIST_PREFIX, cursor } : { prefix: LIST_PREFIX });
+            for (const k of page.keys || []) {
+              const rec = await KV.get(k.name, 'json');
+              if (rec && rec.authorUid === authUid) pushMine(rec);
+            }
+            if (page.list_complete) break;
+            cursor = page.cursor;
+          }
+        } catch (_) {}
+      }
+      mineItems.sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
       return { status: 200, data: { items: mineItems, total: mineItems.length, hasMore: false } };
     }
 
@@ -802,7 +834,7 @@ async function handleLists(method, url, request, env, body) {
     if (scope === 'public') {
       const seed = await loadPublicLists(env, request);
       for (const s of seed) items.push(await seedListMeta(env, s, client));
-      for (const rec of await kvPublicRecords(env)) items.push(kvListMeta(rec, { client }));
+      for (const rec of await kvPublicRecords(env)) items.push(kvListMeta(rec, metaOpts));
       if (q) {
         items = items.filter((x) => (String(x.title || '') + ' ' + String(x.description || '')).toLowerCase().indexOf(q) !== -1);
       }
@@ -825,7 +857,7 @@ async function handleLists(method, url, request, env, body) {
           continue;
         }
         const rec = await readKvList(env, id);
-        if (rec) items.push(kvListMeta(rec, { client }));
+        if (rec) items.push(kvListMeta(rec, metaOpts));
       }
     } else {
       return { status: 400, data: { error: '未知的片单范围', reason: 'invalidScope' } };
@@ -863,8 +895,8 @@ async function handleLists(method, url, request, env, body) {
     }
     const rec = await readKvList(env, id);
     if (!rec) return { status: 404, data: { reason: 'notFound' } };
-    const mine = !!(headerKey && rec.editKey === headerKey) || !!(editKeys[id] && editKeys[id] === rec.editKey);
-    const data = await fullListData(catalog, rec, { client, editKeys });
+    const mine = !!(headerKey && rec.editKey === headerKey) || !!(editKeys[id] && editKeys[id] === rec.editKey) || !!(authUid && rec.authorUid === authUid);
+    const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = mine;
     return { status: 200, data };
   }
@@ -892,14 +924,23 @@ async function handleLists(method, url, request, env, body) {
     }
     if (!id) return { status: 500, data: { error: '片单创建失败', reason: 'listId' } };
     const now = Date.now();
-    const authorUid = client ? 'u_' + client.slice(0, 8) : 'u_anon0000';
+    const authorUid = authUid || (client ? 'u_' + client.slice(0, 8) : 'u_anon0000');
     const rec = {
       id, title, description, visibility, items, baseLikes: 0, likedBy: [],
-      authorUid, authorName: '', authorLevel: 0, covers: listCovers(catalog, items),
+      authorUid, authorName: authUid ? authName : '', authorLevel: authUid ? 1 : 0, covers: listCovers(catalog, items),
       version: 1, createdAt: now, updatedAt: now, editKey: randChars(LIST_EDIT_CHARS, 26), client,
     };
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
-    const data = await fullListData(catalog, rec, { client, editKeys, includeEditKey: true });
+    if (authUid && visibility === 'public' && !(authNow.user.awarded && authNow.user.awarded.publicList)) {
+      try {
+        authNow.user.awarded = authNow.user.awarded || {};
+        authNow.user.awarded.publicList = true;
+        authNow.user.contribution = authNow.user.contribution || {};
+        authNow.user.contribution.score = (Number(authNow.user.contribution.score) || 0) + 2;
+        await writeUser(env, authNow.user);
+      } catch (_) {}
+    }
+    const data = await fullListData(catalog, rec, { client, editKeys, authUid, includeEditKey: true });
     data.mine = true;
     return { status: 200, data };
   }
@@ -909,7 +950,8 @@ async function handleLists(method, url, request, env, body) {
     const rec = await readKvList(env, id);
     if (!rec) return { status: 404, data: { reason: 'notFound' } };
     const ek = cleanListEditKey(b.editKey || '') || headerKey;
-    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    const ownedByAccount = !!(authUid && rec.authorUid === authUid);
+    if (!ownedByAccount && (!ek || ek !== rec.editKey)) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
     if (b.expectedVersion != null && Number(b.expectedVersion) !== Number(rec.version)) {
       return { status: 409, data: { error: '片单已在其他设备更新', reason: 'versionConflict' } };
     }
@@ -927,7 +969,7 @@ async function handleLists(method, url, request, env, body) {
     rec.version = Number(rec.version) + 1;
     rec.updatedAt = Date.now();
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
-    const data = await fullListData(catalog, rec, { client, editKeys });
+    const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
     return { status: 200, data };
   }
@@ -937,7 +979,8 @@ async function handleLists(method, url, request, env, body) {
     const rec = await readKvList(env, id);
     if (!rec) return { status: 404, data: { reason: 'notFound' } };
     const ek = cleanListEditKey(b.editKey || '') || headerKey;
-    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    const ownedByAccount = !!(authUid && rec.authorUid === authUid);
+    if (!ownedByAccount && (!ek || ek !== rec.editKey)) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
     if (b.expectedVersion != null && Number(b.expectedVersion) !== Number(rec.version)) {
       return { status: 409, data: { error: '片单已在其他设备更新', reason: 'versionConflict' } };
     }
@@ -962,7 +1005,7 @@ async function handleLists(method, url, request, env, body) {
     rec.version = Number(rec.version) + 1;
     rec.updatedAt = Date.now();
     await KV.put(LIST_PREFIX + id, JSON.stringify(rec));
-    const data = await fullListData(catalog, rec, { client, editKeys });
+    const data = await fullListData(catalog, rec, { client, editKeys, authUid });
     data.mine = true;
     return { status: 200, data };
   }
@@ -972,7 +1015,8 @@ async function handleLists(method, url, request, env, body) {
     const rec = await readKvList(env, id);
     if (!rec) return { status: 404, data: { reason: 'notFound' } };
     const ek = cleanListEditKey(b.editKey || '') || headerKey;
-    if (!ek || ek !== rec.editKey) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
+    const ownedByAccount = !!(authUid && rec.authorUid === authUid);
+    if (!ownedByAccount && (!ek || ek !== rec.editKey)) return { status: 403, data: { error: '无权编辑该片单', reason: 'forbidden' } };
     await KV.delete(LIST_PREFIX + id);
     try {
       await KV.delete(LIST_LIKE_PREFIX + id);
@@ -1013,8 +1057,638 @@ async function handleLists(method, url, request, env, body) {
   return { status: 404, data: { reason: 'notFound' } };
 }
 
-async function dispatch(method, url, request, env, body) {
+// ---------------------------------------------------------------------------
+// Accounts (stateless signed cookie + KV user records + cloud-sync state)
+// ---------------------------------------------------------------------------
+const AUTH_COOKIE = 'ltx_u';
+const AUTH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AUTH_HMAC_SECRET = 'ltx-auth-cookie-v1-9f3c1a7d5e2b4c6f8a0d3e5b7c9f1a2b';
+const SYNC_KINDS = new Set([
+  'want', 'added', 'fav_actor', 'fav_seen', 'block_actor', 'saved_list',
+  'dismiss', 'dislike_genre', 'dislike_actor', 'expect',
+]);
+const SYNC_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const AUTH_EMAIL_DOMAINS = new Set('gmail.com,googlemail.com,outlook.com,hotmail.com,live.com,msn.com,icloud.com,me.com,mac.com,yahoo.com,qq.com,foxmail.com,163.com,126.com,yeah.net,sina.com,sina.cn,aliyun.com,139.com,189.cn,yahoo.co.jp,naver.com,daum.net,hanmail.net,kakao.com,yahoo.com.tw,yahoo.com.hk,proton.me,protonmail.com'.split(','));
+
+function emailDomainError(email) {
+  const at = email.indexOf('@');
+  if (at < 1) return 'invalidEmail';
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  if (!AUTH_EMAIL_DOMAINS.has(domain)) return 'emailDomainNotAllowed';
+  if (local.indexOf('+') !== -1) return 'emailPlusNotAllowed';
+  return '';
+}
+
+const USER_CACHE = new Map();
+let hmacKeyPromise = null;
+
+function hmacKey() {
+  if (!hmacKeyPromise) {
+    hmacKeyPromise = crypto.subtle.importKey('raw', enc(AUTH_HMAC_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  }
+  return hmacKeyPromise;
+}
+
+async function signPayload(obj) {
+  const p = b64u(enc(JSON.stringify(obj)));
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(), enc(p)));
+  return p + '.' + b64u(sig);
+}
+
+async function verifyPayload(token) {
+  try {
+    const i = token.indexOf('.');
+    if (i < 1) return null;
+    const p = token.slice(0, i);
+    const sig = ub64u(token.slice(i + 1));
+    const ok = await crypto.subtle.verify('HMAC', await hmacKey(), sig, enc(p));
+    if (!ok) return null;
+    const obj = JSON.parse(new TextDecoder().decode(ub64u(p)));
+    if (!obj || typeof obj.u !== 'string' || typeof obj.s !== 'string' || typeof obj.e !== 'number') return null;
+    if (obj.e <= Date.now()) return null;
+    return obj;
+  } catch (_) {
+    return null;
+  }
+}
+
+function readCookie(request, name) {
+  const raw = request.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return '';
+}
+
+function cookieFor(url, name, value, maxAge) {
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return name + '=' + value + '; Path=/; Max-Age=' + maxAge + '; HttpOnly; SameSite=Lax' + secure;
+}
+
+async function sha256b64(str) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', enc(str)));
+  return b64u(d);
+}
+
+async function hashPassword(password, saltBytes, iterations) {
+  const km = await crypto.subtle.importKey('raw', enc(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations: iterations || 100000, hash: 'SHA-256' }, km, 256);
+  return b64u(new Uint8Array(bits));
+}
+
+function deviceHint(request) {
+  const ua = request.headers.get('User-Agent') || '';
+  let b = 'Browser';
+  if (/Edg\//.test(ua)) b = 'Edge';
+  else if (/Chrome\//.test(ua)) b = 'Chrome';
+  else if (/Firefox\//.test(ua)) b = 'Firefox';
+  else if (/Safari\//.test(ua)) b = 'Safari';
+  let os = '';
+  if (/Windows/.test(ua)) os = 'Windows';
+  else if (/Android/.test(ua)) os = 'Android';
+  else if (/iPhone|iPad|iOS/.test(ua)) os = 'iOS';
+  else if (/Mac OS X|Macintosh/.test(ua)) os = 'macOS';
+  else if (/Linux/.test(ua)) os = 'Linux';
+  return os ? b + ' · ' + os : b;
+}
+
+async function readUser(env, uid) {
+  if (!uid) return null;
+  let u = null;
+  if (env && env.LTX_KV) {
+    try {
+      u = await env.LTX_KV.get('user:' + uid, 'json');
+    } catch (_) {}
+  }
+  if (u && typeof u === 'object') {
+    USER_CACHE.set(uid, u);
+    return u;
+  }
+  return USER_CACHE.get(uid) || null;
+}
+
+async function writeUser(env, user) {
+  USER_CACHE.set(user.uid, user);
+  if (env && env.LTX_KV) {
+    await env.LTX_KV.put('user:' + user.uid, JSON.stringify(user));
+  }
+}
+
+async function authUser(request, env) {
+  const token = readCookie(request, AUTH_COOKIE);
+  if (!token) return null;
+  const claims = await verifyPayload(token);
+  if (!claims) return null;
+  const user = await readUser(env, claims.u);
+  if (!user) return null;
+  if (env && env.LTX_KV) {
+    try {
+      const sess = await env.LTX_KV.get('usess:' + claims.u + ':' + claims.s);
+      if (!sess) return null;
+    } catch (_) {}
+  }
+  return { user, sid: claims.s };
+}
+
+async function createSession(env, user, request, url) {
+  const sid = b64u(crypto.getRandomValues(new Uint8Array(12)));
+  const now = Date.now();
+  const exp = now + AUTH_TTL_MS;
+  try {
+    if (env && env.LTX_KV) {
+      await env.LTX_KV.put(
+        'usess:' + user.uid + ':' + sid,
+        JSON.stringify({ id: sid, deviceHint: deviceHint(request), createdAt: now, lastUsedAt: now, expiresAt: exp }),
+        { expirationTtl: 2592000 }
+      );
+    }
+  } catch (_) {}
+  const token = await signPayload({ u: user.uid, s: sid, e: exp });
+  return { sid, token };
+}
+
+function contributionOf(user, today) {
+  const c = (user && user.contribution) || {};
+  return {
+    score: Number(c.score) || 0,
+    submissions: Number(c.submissions) || 0,
+    feedback: Number(c.feedback) || 0,
+    approvedSubmissions: Number(c.approvedSubmissions) || 0,
+    acceptedFeedback: Number(c.acceptedFeedback) || 0,
+    checkins: Number(c.checkins) || 0,
+    checkedInToday: c.lastCheckin === today,
+  };
+}
+
+function publicSyncState(user, since) {
+  const cols = [];
+  const entries = user && user.entries && typeof user.entries === 'object' ? user.entries : {};
+  for (const key of Object.keys(entries)) {
+    const e = entries[key];
+    if (!e || typeof e !== 'object') continue;
+    if (Number(e.seq || 0) <= since) continue;
+    const row = { kind: e.kind, key: e.key, deleted: !!e.deleted, updatedAt: Number(e.updatedAt) || 0 };
+    if (e.meta != null) row.meta = String(e.meta);
+    cols.push(row);
+  }
+  cols.sort((a, b) => Number(a.updatedAt) - Number(b.updatedAt));
+  return { cursor: Number(user && user.cursor) || 0, collections: cols };
+}
+
+function authPayload(user) {
+  const st = publicSyncState(user, 0);
+  return {
+    userId: user.uid,
+    email: user.email || '',
+    displayName: user.displayName || '',
+    hasSyncCode: !!user.hasSyncCode,
+    recoveryRotatedAt: Number(user.recoveryRotatedAt) || 0,
+    contribution: contributionOf(user, new Date().toISOString().slice(0, 10)),
+    cursor: st.cursor,
+    state: st,
+  };
+}
+
+function applySyncOps(user, ops) {
+  let changed = false;
+  if (!user.entries || typeof user.entries !== 'object') user.entries = {};
+  for (const op of (Array.isArray(ops) ? ops : []).slice(0, 200)) {
+    if (!op || typeof op !== 'object') continue;
+    const kind = String(op.kind || '');
+    const key = str(op.key, 200);
+    if (!SYNC_KINDS.has(kind) || !key) continue;
+    const updatedAt = Number.isFinite(op.updatedAt) ? Math.floor(op.updatedAt) : Date.now();
+    const mk = kind + '\0' + key;
+    const cur = user.entries[mk];
+    if (cur && Number(cur.updatedAt) > updatedAt) continue;
+    user.cursor = (Number(user.cursor) || 0) + 1;
+    const row = { kind, key, deleted: !!op.deleted, updatedAt, seq: user.cursor };
+    if (op.meta != null) row.meta = String(op.meta).slice(0, 500);
+    user.entries[mk] = row;
+    changed = true;
+  }
+  return changed;
+}
+
+function applySnapshot(user, snapshot) {
+  const snap = snapshot && typeof snapshot === 'object' ? snapshot : {};
+  const now = Date.now();
+  if (!user.entries || typeof user.entries !== 'object') user.entries = {};
+  const put = (kind, key, meta) => {
+    const k = str(key, 200);
+    if (!k) return;
+    user.cursor = (Number(user.cursor) || 0) + 1;
+    const row = { kind, key: k, deleted: false, updatedAt: now, seq: user.cursor };
+    if (meta != null) row.meta = String(meta);
+    user.entries[kind + '\0' + k] = row;
+  };
+  const arrMap = [
+    ['want', 'want'], ['added', 'added'], ['favActors', 'fav_actor'], ['blockActors', 'block_actor'],
+    ['savedLists', 'saved_list'], ['dismiss', 'dismiss'], ['dislikeGenres', 'dislike_genre'],
+    ['dislikeActors', 'dislike_actor'], ['expect', 'expect'],
+  ];
+  for (const [src, kind] of arrMap) {
+    const list = snap[src];
+    if (Array.isArray(list)) {
+      for (const v of list.slice(0, 5000)) {
+        if (typeof v === 'string' && v) put(kind, v);
+      }
+    }
+  }
+  if (snap.favSeen && typeof snap.favSeen === 'object' && !Array.isArray(snap.favSeen)) {
+    for (const [k, v] of Object.entries(snap.favSeen).slice(0, 5000)) put('fav_seen', k, v);
+  }
+}
+
+async function handleAuth(method, url, request, env, body, ctx) {
   const path = url.pathname;
+  if (!(path.indexOf('/api/auth/') === 0 || path.indexOf('/api/me/') === 0)) return null;
+  const KV = env && env.LTX_KV;
+  const b = body && typeof body === 'object' ? body : {};
+  const auth = await authUser(request, env);
+  const user = auth ? auth.user : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const setCookie = (value, maxAge) => {
+    if (ctx) {
+      ctx.cookies = ctx.cookies || [];
+      ctx.cookies.push(cookieFor(url, AUTH_COOKIE, value, maxAge));
+    }
+  };
+
+  if (path === '/api/auth/me' && method === 'GET') {
+    if (user && KV && auth) {
+      try {
+        const sk = 'usess:' + user.uid + ':' + auth.sid;
+        const srec = await KV.get(sk, 'json');
+        if (srec) {
+          const nowMs = Date.now();
+          srec.lastUsedAt = nowMs;
+          srec.expiresAt = nowMs + AUTH_TTL_MS;
+          await KV.put(sk, JSON.stringify(srec), { expirationTtl: 2592000 });
+        }
+      } catch (_) {}
+    }
+    if (!user) {
+      return {
+        status: 200,
+        data: {
+          authenticated: false,
+          turnstileSitekey: '',
+          contribution: { score: 0, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, checkedInToday: false },
+          sessions: [],
+          resourceQuota: null,
+        },
+      };
+    }
+    const sessions = [];
+    try {
+      if (KV) {
+        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+        for (const k of page.keys || []) {
+          const s = await KV.get(k.name, 'json');
+          if (s && s.id) {
+            sessions.push({ id: s.id, deviceHint: s.deviceHint || '', current: s.id === auth.sid, lastUsedAt: Number(s.lastUsedAt) || 0 });
+          }
+        }
+      }
+    } catch (_) {}
+    if (!sessions.some((s) => s.current)) {
+      sessions.unshift({ id: auth.sid, deviceHint: deviceHint(request), current: true, lastUsedAt: Date.now() });
+    }
+    sessions.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.lastUsedAt) - Number(a.lastUsedAt));
+    return {
+      status: 200,
+      data: {
+        authenticated: true,
+        turnstileSitekey: '',
+        userId: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || '',
+        hasSyncCode: !!user.hasSyncCode,
+        recoveryRotatedAt: Number(user.recoveryRotatedAt) || 0,
+        sessions,
+        contribution: contributionOf(user, today),
+        resourceQuota: null,
+      },
+    };
+  }
+
+  if (path === '/api/auth/register' && method === 'POST') {
+    if (!KV) return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    const email = str(b.email, 254).trim().toLowerCase();
+    const password = typeof b.password === 'string' ? b.password : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { status: 400, data: { error: '邮箱格式不正确', reason: 'invalidEmail' } };
+    const domErr = emailDomainError(email);
+    if (domErr) return { status: 400, data: { error: domErr === 'emailPlusNotAllowed' ? '注册邮箱不支持 + 别名' : '该邮箱域名暂不支持注册', reason: domErr } };
+    if (password.length < 8 || password.length > 128) return { status: 400, data: { error: '密码长度需为 8–128 位', reason: 'invalidPassword' } };
+    const emailKey = 'email:' + (await sha256b64(email));
+    try {
+      const existing = await KV.get(emailKey);
+      if (existing) return { status: 409, data: { error: '该邮箱已注册', reason: 'emailTaken' } };
+    } catch (_) {}
+    let uid = '';
+    for (let i = 0; i < 5; i++) {
+      const cand = 'u_' + Array.from(crypto.getRandomValues(new Uint8Array(4))).map((x) => x.toString(16).padStart(2, '0')).join('');
+      if (!(await readUser(env, cand))) {
+        uid = cand;
+        break;
+      }
+    }
+    if (!uid) return { status: 500, data: { error: '注册失败，请重试', reason: 'uid' } };
+    const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await hashPassword(password, ub64u(salt), 100000);
+    const now = Date.now();
+    const rec = {
+      uid, email, displayName: '', salt, pwHash: hash, pwIter: 100000, createdAt: now,
+      hasSyncCode: false, syncCodeHash: '', recoveryRotatedAt: 0,
+      contribution: { score: 0, submissions: 0, feedback: 0, approvedSubmissions: 0, acceptedFeedback: 0, checkins: 0, lastCheckin: '' },
+      cursor: 0, entries: {},
+    };
+    await writeUser(env, rec);
+    try {
+      await KV.put(emailKey, uid);
+    } catch (_) {}
+    const sess = await createSession(env, rec, request, url);
+    setCookie(sess.token, 2592000);
+    return { status: 200, data: authPayload(rec) };
+  }
+
+  if (path === '/api/auth/login' && method === 'POST') {
+    if (!KV) return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    const email = str(b.email, 254).trim().toLowerCase();
+    const password = typeof b.password === 'string' ? b.password : '';
+    let uid = '';
+    try {
+      uid = (await KV.get('email:' + (await sha256b64(email)))) || '';
+    } catch (_) {}
+    const rec = uid ? await readUser(env, uid) : null;
+    if (!rec) return { status: 401, data: { error: '邮箱或密码错误', reason: 'invalidCredentials' } };
+    let ok = false;
+    try {
+      const hash = await hashPassword(password, ub64u(rec.salt), Number(rec.pwIter) || 100000);
+      ok = hash === rec.pwHash;
+    } catch (_) {}
+    if (!ok) return { status: 401, data: { error: '邮箱或密码错误', reason: 'invalidCredentials' } };
+    const sess = await createSession(env, rec, request, url);
+    setCookie(sess.token, 2592000);
+    return { status: 200, data: authPayload(rec) };
+  }
+
+  if (path === '/api/auth/logout' && method === 'POST') {
+    if (auth && KV) {
+      try {
+        await KV.delete('usess:' + user.uid + ':' + auth.sid);
+      } catch (_) {}
+    }
+    setCookie('', 0);
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/auth/checkin' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    const c = (user.contribution = user.contribution || {});
+    const before = contributionOf(user, today);
+    if (c.lastCheckin === today) {
+      return { status: 200, data: { alreadyCheckedIn: true, contribution: before } };
+    }
+    let streak = Number(c.streak) || 0;
+    const yKey = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    streak = c.lastCheckin === yKey ? streak + 1 : 1;
+    c.streak = streak;
+    let gain = 2;
+    if (streak > 0 && streak % 7 === 0) gain += 5;
+    if (streak > 0 && streak % 30 === 0) gain += 20;
+    c.score = (Number(c.score) || 0) + gain;
+    c.checkins = (Number(c.checkins) || 0) + 1;
+    c.lastCheckin = today;
+    await writeUser(env, user);
+    return { status: 200, data: { alreadyCheckedIn: false, contribution: contributionOf(user, today) } };
+  }
+
+  if (path === '/api/auth/profile' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    const name = str(b.displayName, 80).trim();
+    if ([...name].length > 24 || /[\u0000-\u001f\u007f]/.test(name) || /(https?:\/\/|www\.)/i.test(name)) {
+      return { status: 400, data: { error: '昵称不符合要求', reason: 'invalidDisplayName' } };
+    }
+    if (!name) return { status: 400, data: { error: '昵称不符合要求', reason: 'invalidDisplayName' } };
+    if (!user.awarded || typeof user.awarded !== 'object') user.awarded = {};
+    if (name && !user.awarded.displayName) {
+      user.awarded.displayName = true;
+      const c = (user.contribution = user.contribution || {});
+      c.score = (Number(c.score) || 0) + 3;
+    }
+    user.displayName = name;
+    await writeUser(env, user);
+    return { status: 200, data: { userId: user.uid, displayName: name } };
+  }
+
+  if (path === '/api/auth/sessions/revoke' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    let revoked = 0;
+    if (KV) {
+      try {
+        if (b.allOthers) {
+          const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+          for (const k of page.keys || []) {
+            const sid = k.name.slice(('usess:' + user.uid + ':').length);
+            if (sid === auth.sid) continue;
+            await KV.delete(k.name);
+            revoked++;
+          }
+        } else if (b.sessionId) {
+          const sid = str(b.sessionId, 64);
+          const name = 'usess:' + user.uid + ':' + sid;
+          const existing = await KV.get(name);
+          if (existing) {
+            await KV.delete(name);
+            revoked++;
+          }
+          if (sid === auth.sid) setCookie('', 0);
+        }
+      } catch (_) {}
+    }
+    return { status: 200, data: { revoked } };
+  }
+
+  if (path === '/api/auth/password' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    const cur = typeof b.currentPassword === 'string' ? b.currentPassword : '';
+    const next = typeof b.newPassword === 'string' ? b.newPassword : '';
+    if (next.length < 8 || next.length > 128) return { status: 400, data: { error: '密码长度需为 8–128 位', reason: 'invalidPassword' } };
+    let curOk = false;
+    try {
+      curOk = (await hashPassword(cur, ub64u(user.salt), Number(user.pwIter) || 100000)) === user.pwHash;
+    } catch (_) {}
+    if (!curOk) return { status: 400, data: { error: '当前密码不正确', reason: 'invalidCurrentPassword' } };
+    if (cur === next) return { status: 400, data: { error: '新密码不能与当前密码相同', reason: 'samePassword' } };
+    const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    user.salt = salt;
+    user.pwHash = await hashPassword(next, ub64u(salt), 100000);
+    user.pwIter = 100000;
+    await writeUser(env, user);
+    if (b.revokeOthers && KV) {
+      try {
+        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+        for (const k of page.keys || []) {
+          const sid = k.name.slice(('usess:' + user.uid + ':').length);
+          if (sid !== auth.sid) await KV.delete(k.name);
+        }
+      } catch (_) {}
+    }
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/auth/sync-code/rotate' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    if (!KV) return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    const code = randChars(SYNC_ALPHABET, 26);
+    const hash = await sha256b64(code);
+    if (user.syncCodeHash) {
+      try {
+        await KV.delete('scode:' + user.syncCodeHash);
+      } catch (_) {}
+    }
+    user.syncCodeHash = hash;
+    user.hasSyncCode = true;
+    user.recoveryRotatedAt = Date.now();
+    await writeUser(env, user);
+    try {
+      await KV.put('scode:' + hash, user.uid);
+    } catch (_) {}
+    if (b.revokeOthers && KV) {
+      try {
+        const page = await KV.list({ prefix: 'usess:' + user.uid + ':' });
+        for (const k of page.keys || []) {
+          const sid = k.name.slice(('usess:' + user.uid + ':').length);
+          if (sid !== auth.sid) await KV.delete(k.name);
+        }
+      } catch (_) {}
+    }
+    return { status: 200, data: { syncCode: code, rotatedAt: user.recoveryRotatedAt } };
+  }
+
+  if (path === '/api/auth/recover' && method === 'POST') {
+    if (!KV) return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    const code = str(b.syncCode, 64).trim().toUpperCase();
+    if (!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{26}$/.test(code)) {
+      return { status: 400, data: { error: '恢复码格式不正确', reason: 'invalidSyncCode' } };
+    }
+    let uid = '';
+    try {
+      uid = (await KV.get('scode:' + (await sha256b64(code)))) || '';
+    } catch (_) {}
+    const rec = uid ? await readUser(env, uid) : null;
+    if (!rec) return { status: 401, data: { error: '恢复码无效', reason: 'invalidSyncCode' } };
+    const sess = await createSession(env, rec, request, url);
+    setCookie(sess.token, 2592000);
+    return { status: 200, data: Object.assign(authPayload(rec), { mergedIntoCurrent: false }) };
+  }
+
+  if (path === '/api/auth/password/reset' && method === 'POST') {
+    if (!KV) return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    const code = str(b.syncCode, 64).trim().toUpperCase();
+    const next = typeof b.newPassword === 'string' ? b.newPassword : '';
+    if (!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{26}$/.test(code)) {
+      return { status: 400, data: { error: '恢复码格式不正确', reason: 'invalidSyncCode' } };
+    }
+    if (next.length < 8 || next.length > 128) return { status: 400, data: { error: '密码长度需为 8–128 位', reason: 'invalidPassword' } };
+    let uid = '';
+    try {
+      uid = (await KV.get('scode:' + (await sha256b64(code)))) || '';
+    } catch (_) {}
+    const rec = uid ? await readUser(env, uid) : null;
+    if (!rec) return { status: 401, data: { error: '恢复码无效', reason: 'invalidSyncCode' } };
+    const salt = b64u(crypto.getRandomValues(new Uint8Array(16)));
+    rec.salt = salt;
+    rec.pwHash = await hashPassword(next, ub64u(salt), 100000);
+    rec.pwIter = 100000;
+    await writeUser(env, rec);
+    try {
+      const page = await KV.list({ prefix: 'usess:' + rec.uid + ':' });
+      for (const k of page.keys || []) await KV.delete(k.name);
+    } catch (_) {}
+    return { status: 200, data: { email: rec.email || '' } };
+  }
+
+  if (path === '/api/auth/bind-email' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    if (user.email) return { status: 409, data: { error: '已绑定邮箱', reason: 'emailAlreadyBound' } };
+    const email = str(b.email, 254).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { status: 400, data: { error: '邮箱格式不正确', reason: 'invalidEmail' } };
+    const domErr = emailDomainError(email);
+    if (domErr) return { status: 400, data: { error: domErr === 'emailPlusNotAllowed' ? '邮箱不支持 + 别名' : '该邮箱域名暂不支持', reason: domErr } };
+    try {
+      const existingUid = await KV.get('email:' + (await sha256b64(email)));
+      if (existingUid && existingUid !== user.uid) return { status: 409, data: { error: '该邮箱已注册', reason: 'emailTaken' } };
+    } catch (_) {}
+    user.email = email;
+    await writeUser(env, user);
+    if (KV) {
+      try {
+        await KV.put('email:' + (await sha256b64(email)), user.uid);
+      } catch (_) {}
+    }
+    return { status: 200, data: { email } };
+  }
+
+  if (path === '/api/me/state' && method === 'GET') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    const since = Number.parseInt(url.searchParams.get('since') || '0', 10);
+    return { status: 200, data: publicSyncState(user, Number.isFinite(since) ? since : 0) };
+  }
+
+  if (path === '/api/me/sync' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    const since = Number.parseInt(b.since == null ? '0' : String(b.since), 10);
+    const sinceN = Number.isFinite(since) ? since : 0;
+    const changed = applySyncOps(user, b.ops);
+    if (changed) await writeUser(env, user);
+    const state = publicSyncState(user, sinceN);
+    const seen = new Set(state.collections.map((c) => c.kind + '\0' + c.key));
+    const entries = user.entries || {};
+    for (const op of (Array.isArray(b.ops) ? b.ops : []).slice(0, 200)) {
+      if (!op || typeof op !== 'object') continue;
+      const kind = String(op.kind || '');
+      const key = str(op.key, 200);
+      const mk = kind + '\0' + key;
+      if (!SYNC_KINDS.has(kind) || !key || seen.has(mk)) continue;
+      const cur = entries[mk];
+      if (!cur) continue;
+      const row = { kind: cur.kind, key: cur.key, deleted: !!cur.deleted, updatedAt: Number(cur.updatedAt) || 0 };
+      if (cur.meta != null) row.meta = String(cur.meta);
+      state.collections.push(row);
+    }
+    return { status: 200, data: state };
+  }
+
+  if (path === '/api/me/migrate' && method === 'POST') {
+    if (!user) return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+    if (b.mode === 'replace') {
+      user.entries = {};
+    }
+    applySnapshot(user, b.snapshot);
+    await writeUser(env, user);
+    const state = publicSyncState(user, -1);
+    state.fullResyncRequired = true;
+    return { status: 200, data: state };
+  }
+
+  if (path.indexOf('/api/auth/') === 0) {
+    return { status: 404, data: { error: '未知的账号接口', reason: 'notFound' } };
+  }
+  return { status: 401, data: { error: '请先登录', reason: 'auth' } };
+}
+
+
+async function dispatch(method, url, request, env, body, ctx) {
+  const path = url.pathname;
+
+  const authRes = await handleAuth(method, url, request, env, body, ctx);
+  if (authRes) return authRes;
 
   const items = await handleItems(method, url, request, env, body);
   if (items) return items;
@@ -1088,44 +1762,6 @@ async function dispatch(method, url, request, env, body) {
       results.push(row);
     }
     return { status: 200, data: { results, newlyClaimed: [] } };
-  }
-
-  if (path === '/api/auth/me' && method === 'GET') {
-    return {
-      status: 200,
-      data: {
-        authenticated: false,
-        turnstileSitekey: (env && env.TURNSTILE_SITE_KEY) || '',
-        contribution: {
-          score: 0,
-          submissions: 0,
-          feedback: 0,
-          approvedSubmissions: 0,
-          acceptedFeedback: 0,
-          checkins: 0,
-          checkedInToday: false,
-        },
-        sessions: [],
-        resourceQuota: null,
-      },
-    };
-  }
-
-  if (path === '/api/auth/logout' && method === 'POST') {
-    return {
-      status: 200,
-      data: { ok: true },
-      headers: { 'Set-Cookie': 'ltx_u=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax' },
-    };
-  }
-
-  if (path.startsWith('/api/auth/')) {
-    if (method === 'GET') return { status: 200, data: { authenticated: false, turnstileSitekey: (env && env.TURNSTILE_SITE_KEY) || '' } };
-    return { status: 401, data: { reason: 'auth', error: '账号系统未启用' } };
-  }
-
-  if (path.startsWith('/api/me/')) {
-    return { status: 401, data: { reason: 'auth' } };
   }
 
   if (path === '/api/status' && method === 'GET') {
@@ -1238,6 +1874,7 @@ export async function onRequest(context) {
     rid,
     method,
     pathWithSearch: url.pathname + url.search,
+    cookies: [],
   };
 
   let body = undefined;
@@ -1246,7 +1883,7 @@ export async function onRequest(context) {
   }
 
   try {
-    const result = await dispatch(method, url, request, env, body);
+    const result = await dispatch(method, url, request, env, body, ctx);
     const acceptBin = (request.headers.get('X-LTX-Accept-Format') || '').trim() === 'bin-v2';
     if (acceptBin) return encryptedBinResponse(result.data, result.status || 200, ctx);
     return encryptedResponse(result.data, result.status || 200, ctx);
