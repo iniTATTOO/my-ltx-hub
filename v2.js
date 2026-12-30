@@ -268,13 +268,14 @@
     if (!card) return;
     var code = card.dataset.code || '';
     if (!code) return;
+    if (window.v2requestDismiss) { window.v2requestDismiss(code); return; }
     var arr = [];
-    try { arr = JSON.parse(localStorage.getItem('v2.dismissed') || '[]'); } catch (e) {}
+    try { arr = window.v2readDismissed ? window.v2readDismissed() : JSON.parse(localStorage.getItem('ltx.dismiss') || '[]'); } catch (e) {}
     if (!Array.isArray(arr)) arr = [];
     var i = arr.indexOf(code);
     var on = i < 0;
     if (on) arr.push(code); else arr.splice(i, 1);
-    try { localStorage.setItem('v2.dismissed', JSON.stringify(arr)); } catch (e) {}
+    try { if (window.v2writeDismissed) window.v2writeDismissed(arr); else localStorage.setItem('ltx.dismiss', JSON.stringify(arr)); } catch (e) {}
     if (on && card.closest && card.closest('#v2simModal')) card.remove();
     if (window.__v2apply) window.__v2apply();
     if (window.toast) window.toast(on ? ('已标记不感兴趣：' + code) : ('已取消不感兴趣：' + code));
