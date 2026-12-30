@@ -23,6 +23,7 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
   const hasSession = !!request.headers.get('X-LTX-Session');
-  if (hasSession || ORIG_PLAIN.has(path)) return origOnRequest(context);
+  const forceOrig = ORIG_PLAIN.has(path) || path === '/api/status' || path.startsWith('/api/v2/');
+  if (hasSession || forceOrig) return origOnRequest(context);
   return legacyOnRequest(context);
 }

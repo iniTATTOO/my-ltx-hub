@@ -247,7 +247,7 @@ export async function onRequest(context) {
     const authRes = await authRoute(path, method, request, env, KV, url);
     if (authRes) return authRes;
 
-    if (path === '/api/status' && method === 'GET') {
+    if ((path === '/api/status' || path === '/api/legacy/status') && method === 'GET') {
       const c = await listKeys(KV, 'comment:');
       const s = await listKeys(KV, 'submission:');
       const f = await listKeys(KV, 'feedback:');
