@@ -136,6 +136,22 @@ def parse_detail(html, vid=""):
             vm = RE_VOTES.search(val)
             if vm:
                 out["votes"] = int(vm.group(1).replace(",", ""))
+    if not out.get("score") or not out.get("votes"):
+        # The rating value contains a nested <span class="score-stars">, so the
+        # generic RE_VALUE extraction stops at the inner </span>. Parse the whole
+        # rating block instead.
+        rm = re.search(r"(?is)<strong>\s*(?:評分|评分)\s*[:：]?\s*</strong>(.*?)</div>", html)
+        if rm:
+            rating_text = clean_text(rm.group(1))
+            sm = RE_SCORE.search(rating_text)
+            if sm and not out.get("score"):
+                try:
+                    out["score"] = float(sm.group(1))
+                except ValueError:
+                    pass
+            vm = RE_VOTES.search(rating_text)
+            if vm and not out.get("votes"):
+                out["votes"] = int(vm.group(1).replace(",", ""))
     acts = [clean_text(a) for a in RE_ACTOR.findall(html)]
     if not acts:
         raw = blocks.get("演員") or blocks.get("演员") or ""
@@ -493,6 +509,13 @@ def score_gap(item):
     return w
 
 
+def rating_needs_refresh(item, d):
+    """Old cache entries predate the nested-span rating parser; refetch once."""
+    if d.get("_rating_checked"):
+        return False
+    return (not item.get("votes") and not d.get("votes")) or (not item.get("score") and not d.get("score"))
+
+
 def main():
     global COOKIE_HEADER
     ap = argparse.ArgumentParser()
@@ -562,6 +585,9 @@ def main():
                 if isinstance(by_vid.get(vid), dict):
                     d = by_vid[vid]
         if d is not None:
+            if rating_needs_refresh(it, d):
+                d = None
+        if d is not None:
             cached_hits += 1
             if apply_fields(it, d, genre_map, stats):
                 changed_any = True
@@ -607,6 +633,7 @@ def main():
                 continue
             blocked = 0
             d = parse_detail(html, vid)
+            d["_rating_checked"] = True
             by_vid[vid] = d
             fetched += 1
             if apply_fields(it, d, genre_map, stats):
