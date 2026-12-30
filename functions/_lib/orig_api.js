@@ -1325,6 +1325,39 @@ async function writeUser(env, user) {
   }
 }
 
+// Nickname uniqueness is indexed by name:<sha256>, while a scan over existing
+// users covers nicknames that were saved before this index was introduced.
+// Returns null only when the account KV binding is unavailable.
+async function findNicknameOwner(env, name, key) {
+  const KV = env && env.LTX_KV;
+  if (!KV) return null;
+  const indexed = await KV.get(key);
+  if (indexed) {
+    const indexedUser = await readUser(env, indexed);
+    if (indexedUser && str(indexedUser.displayName, 80).trim() === name) return String(indexed);
+    await KV.delete(key);
+  }
+  let cursor = '';
+  do {
+    const opts = { prefix: 'user:' };
+    if (cursor) opts.cursor = cursor;
+    const page = await KV.list(opts);
+    for (const entry of page.keys || []) {
+      const uid = String(entry.name || '').slice(5);
+      if (!uid) continue;
+      const existing = await KV.get(entry.name, 'json');
+      if (existing && str(existing.displayName, 80).trim() === name) {
+        const owner = String(existing.uid || uid);
+        await KV.put(key, owner);
+        return owner;
+      }
+    }
+    if (page.list_complete || !page.cursor || page.cursor === cursor) break;
+    cursor = page.cursor;
+  } while (cursor);
+  return '';
+}
+
 async function authUser(request, env) {
   const token = readCookie(request, AUTH_COOKIE);
   if (!token) return null;
@@ -1900,6 +1933,23 @@ async function handleAuth(method, url, request, env, body, ctx) {
       return { status: 400, data: { error: '昵称不符合要求', reason: 'invalidDisplayName' } };
     }
     if (!name) return { status: 400, data: { error: '昵称不符合要求', reason: 'invalidDisplayName' } };
+    const previousName = str(user.displayName, 80).trim();
+    if (previousName === name) {
+      return { status: 200, data: { userId: user.uid, displayName: name } };
+    }
+    const nameKey = 'name:' + (await sha256b64(name));
+    let owner;
+    try {
+      owner = await findNicknameOwner(env, name, nameKey);
+    } catch (_) {
+      return { status: 503, data: { error: '昵称服务暂不可用，请稍后重试', reason: 'nameUnavailable' } };
+    }
+    if (owner === null) {
+      return { status: 503, data: { error: '账号服务尚未启用', reason: 'kv' } };
+    }
+    if (owner && owner !== user.uid) {
+      return { status: 409, data: { error: '该昵称已被使用，请换一个', reason: 'nameTaken' } };
+    }
     if (!user.awarded || typeof user.awarded !== 'object') user.awarded = {};
     if (name && !user.awarded.displayName) {
       user.awarded.displayName = true;
@@ -1908,6 +1958,18 @@ async function handleAuth(method, url, request, env, body, ctx) {
     }
     user.displayName = name;
     await writeUser(env, user);
+    if (KV) {
+      try {
+        await KV.put(nameKey, user.uid);
+        if (previousName) {
+          const oldKey = 'name:' + (await sha256b64(previousName));
+          if (oldKey !== nameKey) {
+            const oldOwner = await KV.get(oldKey);
+            if (!oldOwner || oldOwner === user.uid) await KV.delete(oldKey);
+          }
+        }
+      } catch (_) {}
+    }
     return { status: 200, data: { userId: user.uid, displayName: name } };
   }
 
