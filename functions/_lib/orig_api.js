@@ -139,6 +139,9 @@ export async function claimResources(request, env, body) {
     catalog = await loadCatalog(env, request);
   } catch (_) {}
   const KV = env && env.LTX_KV;
+  if (!KV) {
+    return { status: 503, data: { error: '服务暂不可用，请稍后重试', reason: 'storage' } };
+  }
   const items = Array.isArray(body && body.items) ? body.items : [];
   const claimAuth = await authUser(request, env);
   const claimUser = claimAuth ? claimAuth.user : null;
@@ -146,9 +149,8 @@ export async function claimResources(request, env, body) {
   const claimed = qstate.codes.slice();
   const claimedSet = new Set(claimed);
   const results = [];
-  const newlyClaimed = [];
-  let requestedNew = 0;
-  let exceeded = false;
+  const newCodes = [];
+  const newCodeSet = new Set();
 
   for (const reqItem of items.slice(0, 200)) {
     const code = str(reqItem && reqItem.code, 64).toUpperCase();
@@ -195,38 +197,45 @@ export async function claimResources(request, env, body) {
     }
     if (!link) continue;
 
-    if (!claimedSet.has(code)) {
-      requestedNew += 1;
-      if (qstate.limit !== null && claimed.length >= qstate.limit) {
-        exceeded = true;
-        continue;
-      }
-      claimed.push(code);
-      claimedSet.add(code);
-      newlyClaimed.push(code);
-    }
     const row = { code, link };
     if (outRid !== null) row.resourceId = outRid;
     results.push(row);
+    if (!claimedSet.has(code) && !newCodeSet.has(code)) {
+      newCodeSet.add(code);
+      newCodes.push(code);
+    }
   }
 
-  if (newlyClaimed.length && KV) {
-    try {
-      await kvPut(KV, qstate.key, JSON.stringify(claimed), { expirationTtl: 172800 });
-    } catch (_) {}
-  }
-  const quota = quotaPublic(qstate, claimed.length);
-  if (exceeded) {
+  const quotaBefore = quotaPublic(qstate, claimed.length);
+  // A batch is all-or-nothing for the daily quota.  The original client throws
+  // away all results when the response is 429, so partially counting a batch
+  // that never delivered its links would silently burn the user's allowance.
+  if (qstate.limit !== null && claimed.length + newCodes.length > qstate.limit) {
     return {
       status: 429,
       data: {
         error: '今日下载额度已用完',
         reason: 'dailyQuotaExceeded',
-        quota: Object.assign({}, quota, { requested: requestedNew }),
-        results,
+        quota: Object.assign({}, quotaBefore, { requested: newCodes.length }),
+        results: results.filter((row) => claimedSet.has(row.code)),
       },
     };
   }
+
+  const newlyClaimed = newCodes;
+  const nextClaimed = claimed.concat(newlyClaimed);
+  if (newlyClaimed.length && KV) {
+    try {
+      await kvPut(KV, qstate.key, JSON.stringify(nextClaimed), { expirationTtl: 172800 });
+    } catch (_) {
+      // Never hand out links when the quota could not be recorded.
+      return {
+        status: 503,
+        data: { error: '服务暂不可用，请稍后重试', reason: 'storage', quota: quotaBefore },
+      };
+    }
+  }
+  const quota = quotaPublic(qstate, nextClaimed.length);
   const releaseToken = newlyClaimed.length
     ? await makeReleaseToken(request, qstate.day, newlyClaimed, claimUser)
     : '';
@@ -3231,6 +3240,9 @@ async function dispatch(method, url, request, env, body, ctx) {
     if (!token || !codes.length) {
       return { status: 400, data: { error: '参数无效', reason: 'invalidRelease' } };
     }
+    if (!KV) {
+      return { status: 503, data: { error: '服务暂不可用，请稍后重试', reason: 'storage' } };
+    }
     const claims = await verifyReleaseToken(token);
     if (!claims) {
       return { status: 403, data: { error: '额度退还凭证无效或已过期', reason: 'invalidToken' } };
@@ -3248,8 +3260,19 @@ async function dispatch(method, url, request, env, body, ctx) {
     const released = before - kept.length;
     if (KV && released > 0) {
       try {
-        await KV.put(qstate.key, JSON.stringify(kept), { expirationTtl: 172800 });
-      } catch (_) {}
+        await kvPut(KV, qstate.key, JSON.stringify(kept), { expirationTtl: 172800 });
+      } catch (_) {
+        // Report storage failure rather than claiming a refund that was not
+        // persisted.  The client will keep its previous quota display.
+        return {
+          status: 503,
+          data: {
+            error: '服务暂不可用，请稍后重试',
+            reason: 'storage',
+            quota: quotaPublic(qstate, before),
+          },
+        };
+      }
     }
     return {
       status: 200,
