@@ -8,7 +8,7 @@
 
 ## 数据来源与同步管线
 
-本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,786 条全部带真实链接**的作品并会继续增长。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
+本站目标是**功能与界面元素 1:1 复刻原站**，资源目录不要求与原站逐条一致，而是通过我们自己的多渠道**只采集有真实下载链接的 LTX 资源并不断丰富**：原站当前元数据快照提供高质量基础数据，再结合 xiaoma 镜像、liqman 每日 CSV、GitHub 镜像、sukebei LTX 磁力与按日领取的原站链接等自有渠道，当前 `data/movies.json` 保留 **11,815 条全部带真实链接**的作品并会继续增长。新条目必须带有效下载链接才会入库，按资源文件指纹（ed2k 的 size+md4、magnet 的 btih）去重；没有链接的条目不进入目录。番号按零填充规范化去重（如 `JUR-081` = `JUR-81`）。
 
 | 来源 | 用途 | 方式 |
 | --- | --- | --- |
@@ -17,6 +17,7 @@
 | [ixjx/my-ltx-hub](https://github.com/ixjx/my-ltx-hub)、[DowenAI/jasna-ltx-site](https://github.com/DowenAI/jasna-ltx-site)、[jiangfenggang/my-ltx-site](https://github.com/jiangfenggang/my-ltx-site) | 镜像目录（补齐缺失字段/新增链接） | 拉取各自 `data/movies.json`，只补空白字段，新增资源去重 |
 | [pcshmily/my-ltx-site](https://github.com/pcshmily/my-ltx-site)、[qun950303/jasna-ltx](https://github.com/qun950303/jasna-ltx)、[LargeFace/jasna-ltx](https://github.com/LargeFace/jasna-ltx)、[silent1214/jasna-ltx-mirror](https://github.com/silent1214/jasna-ltx-mirror)、[qw7843805/my-ltx-hub](https://github.com/qw7843805/my-ltx-hub) | 扩展镜像渠道（补齐标题/演员/片商/日期/封面/评分等空白字段；只新增带链接作品） | 拉取各自 `data/movies.json`，仅填空白字段，按 ed2k/magnet 指纹与番号去重 |
 | [xiaoma404/my-ltx-hub](https://github.com/xiaoma404/my-ltx-hub) | 完整目录镜像（补充元数据与带链接作品） | 拉取 `data/movies.json`，补齐既有作品空白字段；只新增带真实链接的作品（无链接条目不收录），题材标签映射回官方 `cX=Y` 分类代码，番号按零填充规范化去重 |
+| [violxzw/ltx-hub](https://github.com/violxzw/ltx-hub)、[ljc160200407-del/Jasna-LTX](https://github.com/ljc160200407-del/Jasna-LTX)、[fe1lowkm1/my-ltx-hub](https://github.com/fe1lowkm1/my-ltx-hub)、[longsu2122-ctrl/my-ltx-hub](https://github.com/longsu2122-ctrl/my-ltx-hub)、[Jiwxan/jasna-ltx-site](https://github.com/Jiwxan/jasna-ltx-site)、[IYCH33/jasna-ltx-site](https://github.com/IYCH33/jasna-ltx-site)、[mbgmbgmbg/mbgmbgmbg.github.io](https://github.com/mbgmbgmbg/mbgmbgmbg.github.io)、[zccguagua/my-ltx-hub](https://github.com/zccguagua/my-ltx-hub)、[aaaisan/my-ltx-hub](https://github.com/aaaisan/my-ltx-hub)、[tanyi0815/ltx-zysync-hub](https://github.com/tanyi0815/ltx-zysync-hub)、[qwasddd/ltx-site-fnos](https://github.com/qwasddd/ltx-site-fnos)、[zybzhong/my-ltx-hub](https://github.com/zybzhong/my-ltx-hub)、[ilanlande/my-ltx-hub](https://github.com/ilanlande/my-ltx-hub) | 元数据镜像（只补既有作品的评分/票数/中文标题/演员等空白字段） | `merge_mirror_snapshots.py` 的 `metadata_only` 模式：**绝不新增条目、不新增/替换链接**，只填空白字段、按番号去重；这些目录混有非 LTX 条目，因此只作为元数据来源 |
 | `sukebei.nyaa.si`（仅标题含 LTX 的发布） | 给缺链作品补 LTX 磁力链接；新增所有发现的 LTX 作品（不要求原站收录） | `scripts/sync_nyaa_ltx.py`：多排序 + 番号前缀搜索发现 LTX 种子，按 btih 与规范化番号去重；缺链作品自动补磁力链；新番号优先查原站 SSR 取元数据，原站没有时用种子标题建简化条目（后续由 JavDB 等补齐）；发现结果缓存于 `data/nyaa-ltx-cache.json`。本地可经系统代理运行：`LTX_PROXY=http://127.0.0.1:7897 python scripts/sync_nyaa_ltx.py` |
 | [xiemoxiaoshaso-arch/ltx-data](https://github.com/xiemoxiaoshaso-arch/ltx-data) | 原站加密接口目录快照（头像、题材词典等） | 拉取 `data/catalog.json` 补充元数据 |
 | `javdb.com` / `javdb570.com` | 补全既有作品的标题、中文标题、日期、片商、导演、演员、封面、题材、评分 | 详情页 `/v/<vid>` 与搜索 `/search?q=<code>`，仅精确番号匹配、仅填空白字段、限速缓存；已知视频 ID 优先，搜索受游客限流时仍可持续回填。可选用已登录浏览器导出的 Cookie（`JAVDB_COOKIE_FILE` / `--cookie-file`，支持 JSON、Netscape 或 `name=value; ...`，或 `JAVDB_COOKIE` 环境变量），Cookie 仅在本地请求中使用，不写入目录、缓存或仓库 |
@@ -26,6 +27,8 @@
 | MGS / Knights / MAX-A / S1 / Up-timely | 补全官方无水印封面 | 官方页面与 CDN 探测，写入封面映射 |
 
 同步任务由 `.github/workflows/sync.yml` 每 6 小时执行一次；sukebei LTX 补链、JavDB / JavBus 与字幕/截图回填均按时间预算限量运行，失败不会阻断主数据同步。
+
+> 渠道准入核验：`qiucx/my-ltx-hub` 的 133 条新增作品经 sukebei 种子标题核验为普通 JAV（`[Reducing Mosaic]`/`[FHD]`/WEB-DL 等，无 LTX 标识），已拒绝新增；`Keylee1989/avplay-plus` 中 4,260 条 LTX 标记资源与现有目录的番号和 ed2k 指纹完全重复，无新增。无链接或非 LTX 资源一律不入库。
 
 ---
 

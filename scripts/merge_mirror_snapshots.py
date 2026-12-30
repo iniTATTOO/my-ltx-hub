@@ -50,6 +50,21 @@ SOURCES = [
     {"name": "largeface", "url": "https://raw.githubusercontent.com/LargeFace/jasna-ltx/main/data/movies.json", "full": True},
     {"name": "silent1214", "url": "https://raw.githubusercontent.com/silent1214/jasna-ltx-mirror/main/data/movies.json", "full": True},
     {"name": "qw7843805", "url": "https://raw.githubusercontent.com/qw7843805/my-ltx-hub/main/data/movies.json", "full": True},
+    # Metadata-only mirrors: only fill EMPTY fields of existing works. They
+    # never add items or links, because their catalogue includes non-LTX works.
+    {"name": "violxzw", "url": "https://raw.githubusercontent.com/violxzw/ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "ljc160200407", "url": "https://raw.githubusercontent.com/ljc160200407-del/Jasna-LTX/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "fe1lowkm1", "url": "https://raw.githubusercontent.com/fe1lowkm1/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "longsu2122", "url": "https://raw.githubusercontent.com/longsu2122-ctrl/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "jiwxan", "url": "https://raw.githubusercontent.com/Jiwxan/jasna-ltx-site/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "iych33", "url": "https://raw.githubusercontent.com/IYCH33/jasna-ltx-site/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "mbgmbgmbg", "url": "https://raw.githubusercontent.com/mbgmbgmbg/mbgmbgmbg.github.io/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "zccguagua", "url": "https://raw.githubusercontent.com/zccguagua/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "aaaisan", "url": "https://raw.githubusercontent.com/aaaisan/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "tanyi0815", "url": "https://raw.githubusercontent.com/tanyi0815/ltx-zysync-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "qwasddd", "url": "https://raw.githubusercontent.com/qwasddd/ltx-site-fnos/main/site/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "zybzhong", "url": "https://raw.githubusercontent.com/zybzhong/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
+    {"name": "ilanlande", "url": "https://raw.githubusercontent.com/ilanlande/my-ltx-hub/main/data/movies.json", "full": True, "metadata_only": True},
 ]
 KANA = re.compile(r"[ぁ-ゟァ-ヿ]")
 HAN = re.compile(r"[一-鿿]")
@@ -306,7 +321,7 @@ def main():
                     it = by[cu]
                     if fill_existing(it, si, stats):
                         changed_any = True
-                    if not links_of(it):
+                    if not src_def.get("metadata_only") and not links_of(it):
                         gained = []
                         for l in links_of(si):
                             k = link_key(l)
@@ -330,6 +345,9 @@ def main():
                                     used_keys.add(k)
                             stats["filled_link"] = stats.get("filled_link", 0) + 1
                             changed_any = True
+                    continue
+                if src_def.get("metadata_only"):
+                    stats["skipped_metadata_only_new"] = stats.get("skipped_metadata_only_new", 0) + 1
                     continue
                 raw_links = links_of(si)
                 kept = []
