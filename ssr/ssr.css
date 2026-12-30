@@ -24,6 +24,7 @@ html.side-collapsed .ssr-side{display:none}
 .ssr-actor-name{overflow:hidden;text-overflow:ellipsis}
 .ssr-actor-cnt{margin-left:auto;width:4ch;text-align:center;font-size:14px;color:#8c8f9a;font-variant-numeric:tabular-nums}
 .ssr-actor-row.on .ssr-actor-cnt{color:#ff5c7a}
+html[data-ssr-counts-pending="1"] .ssr-actor-cnt,html[data-ssr-counts-pending="1"] .ssr-seg-cnt{visibility:hidden}
 .ssr-main{padding:20px 20px 40px;min-width:0}
 .ssr-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px}
 .ssr-segs{display:inline-flex;align-items:center;gap:2px;height:36px;padding:3px;border:1px solid #2a2c34;border-radius:999px;background:#17181d;font-size:13px}

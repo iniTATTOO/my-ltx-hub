@@ -12,6 +12,7 @@ endpoints serve.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -31,6 +32,7 @@ DIRECT_IMAGE_HOSTS = {
     "c4.jdbstatic.com",
     "c5.jdbstatic.com",
     "pics.dmm.co.jp",
+    "cf.javfree.me",
 }
 
 
@@ -73,6 +75,30 @@ ITEM_FIELDS = (
     "lists",
     "series",
 )
+
+GENRE_KEY_RE = re.compile(r"^c\d+=\d+$")
+
+
+def clean_genres(raw: dict) -> dict:
+    """Keep only real genre-code dictionaries (c1=103 -> [zh, en, ja]).
+
+    Mirrors occasionally add tag-like keys ("短髮": ["短髮", ...]) that the
+    original site never had; they bloat the SSR init payload and the filter
+    dictionary.  Items keep their own genre strings untouched.
+    """
+    src = raw.get("genres") or {}
+    out = {}
+    if not isinstance(src, dict):
+        return out
+    for key, value in src.items():
+        if not isinstance(key, str) or not GENRE_KEY_RE.match(key):
+            continue
+        if not isinstance(value, list) or len(value) < 2:
+            continue
+        if not all(isinstance(x, str) and x for x in value[:2]):
+            continue
+        out[key] = value
+    return out
 
 
 def slim_item(item: dict) -> dict:
@@ -127,7 +153,7 @@ def main() -> None:
     out = {
         "avatars": {k: direct_image(v) for k, v in (raw.get("avatars") or {}).items()},
         "buzz": raw.get("buzz") or {},
-        "genres": raw.get("genres") or {},
+        "genres": clean_genres(raw),
         "nyaa": raw.get("nyaa"),
         "updated_at": updated_ms,
         "actorTotals": actor_list,

@@ -17,6 +17,20 @@ const THEME_SCRIPT = `<script>
   try {
     var p = JSON.parse(localStorage.getItem('ltx.prefs') || '{}')
     if (p && p.coverMode === 'landscape') document.documentElement.dataset.cover = 'landscape'
+    var hide = !!(p && (p.hideDownloaded || p.hideOwned || p.hideWanted))
+    if (!hide) {
+      var ba = JSON.parse(localStorage.getItem('ltx.blockedActors') || '[]')
+      if (Array.isArray(ba) && ba.length) hide = true
+    }
+    if (!hide) {
+      var dm = JSON.parse(localStorage.getItem('ltx.dismiss') || '[]')
+      if (Array.isArray(dm) && dm.length) hide = true
+    }
+    if (!hide) {
+      var st = JSON.parse(localStorage.getItem('ltx.sort') || 'null')
+      if (st && st.field === 'recommend') hide = true
+    }
+    if (hide) document.documentElement.dataset.ssrCountsPending = '1'
   } catch (e) {}
   try {
     if (localStorage.getItem('ltx.sideCollapsed') === '1') document.documentElement.classList.add('side-collapsed')
@@ -154,10 +168,10 @@ function head(opts) {
 <meta name="ltx-app" content="ltx-115">
 <style>${CRITICAL_CSS}</style>
 ${THEME_SCRIPT}
-  <script type="module" crossorigin src="/assets/index-B4tXXLyn.js"></script>
-  <link rel="modulepreload" crossorigin href="/assets/core-DzHqnm91.js">
+  <script type="module" crossorigin src="/assets/index-kJDor26k.js"></script>
+  <link rel="modulepreload" crossorigin href="/assets/core-DYHqXqeR.js">
   <link rel="stylesheet" crossorigin href="/assets/core-DQBHx4KA.css">
-  <link rel="stylesheet" crossorigin href="/assets/index-C279HcXF.css">
+  <link rel="stylesheet" crossorigin href="/assets/index-DT54wNTQ.css">
 <style id="ltx-ssr-css">${ssrCss}</style>
 </head>
 <body>
@@ -365,6 +379,11 @@ export async function renderMovie({ origin, catalog, item, related, env, request
     typeCounts: [],
     subCount: item.subtitle ? 1 : 0,
     soloCount: (item.actors || []).length === 1 ? 1 : 0,
+    t98Count:
+      (item.linkType === 'ed2k' || /^ed2k:/i.test(String(item.link || ''))) &&
+      /98T/i.test(String(item.link || ''))
+        ? 1
+        : 0,
     actors: [],
     actorTotals: [],
     genreTotals: [],

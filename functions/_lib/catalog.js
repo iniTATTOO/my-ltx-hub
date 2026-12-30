@@ -81,6 +81,18 @@ function buildCatalog(raw) {
     ]
       .join(' ')
       .toLowerCase();
+    const linkText = [
+      item.link,
+      ...(Array.isArray(item.links)
+        ? item.links.map((l) => (typeof l === 'string' ? l : l && l.link))
+        : []),
+    ]
+      .filter(Boolean)
+      .map(String)
+      .join(' ');
+    const t98 =
+      (item.linkType === 'ed2k' || /^ed2k:/i.test(String(item.link || ''))) &&
+      /98T/i.test(linkText);
 
     return {
       item,
@@ -100,6 +112,7 @@ function buildCatalog(raw) {
       pending: !!item.pending,
       hasSub: !!item.subtitle,
       solo: actors.length === 1,
+      t98,
       score: scoreN,
       rank,
       searchText,
@@ -116,6 +129,7 @@ function buildCatalog(raw) {
     typeCounts: new Map(),
     subCount: 0,
     soloCount: 0,
+    t98Count: 0,
     detailsPending: 0,
   };
   for (const p of prepared) {
@@ -128,6 +142,7 @@ function buildCatalog(raw) {
     if (p.type) globalCounts.typeCounts.set(p.type, (globalCounts.typeCounts.get(p.type) || 0) + 1);
     if (p.hasSub) globalCounts.subCount++;
     if (p.solo) globalCounts.soloCount++;
+    if (p.t98) globalCounts.t98Count++;
   }
 
   const { actorTotals, avatars } = buildActorMeta(raw, prepared);
@@ -177,6 +192,17 @@ function buildActorMeta(raw, prepared) {
   return { actorTotals: totals, avatars };
 }
 
+function stripSsrItem(item) {
+  const out = { ...item };
+  out.link = '';
+  out.linkType = null;
+  delete out.hasLink;
+  // The original home/actor SSR payload only carries a slim item; resource
+  // variants are delivered by the client-side query after hydration.
+  delete out.resources;
+  return out;
+}
+
 function topCounts(map, limit) {
   return [...map.entries()]
     .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
@@ -207,6 +233,7 @@ function normalizeParams(input, defaults) {
     type,
     sub: p.sub === true || p.sub === 1 || p.sub === '1',
     solo: p.solo === true || p.solo === 1 || p.solo === '1',
+    t98: p.t98 === true || p.t98 === 1 || p.t98 === '1',
     downloaded: p.downloaded === true || p.downloaded === 1 || p.downloaded === '1',
     dateFrom: typeof p.dateFrom === 'string' ? p.dateFrom : null,
     dateTo: typeof p.dateTo === 'string' ? p.dateTo : null,
@@ -237,6 +264,7 @@ function matches(p, q, sets) {
   if (q.type && p.type !== q.type) return false;
   if (q.sub && !p.hasSub) return false;
   if (q.solo && !p.solo) return false;
+  if (q.t98 && !p.t98) return false;
   if (q.dateFrom && (!p.date || p.date < q.dateFrom)) return false;
   if (q.dateTo && (!p.date || p.date > q.dateTo)) return false;
   if (q.downloaded) {
@@ -339,6 +367,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const typeCountsMap = new Map();
   let subCount = 0;
   let soloCount = 0;
+  let t98Count = 0;
   let detailsPending = 0;
   for (const p of matched) {
     if (p.pending) {
@@ -350,6 +379,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     if (p.type) typeCountsMap.set(p.type, (typeCountsMap.get(p.type) || 0) + 1);
     if (p.hasSub) subCount++;
     if (p.solo) soloCount++;
+    if (p.t98) t98Count++;
   }
 
   const metadataIncluded = opts.metadataIncluded ?? (rawParams && rawParams.metadata !== false);
@@ -357,7 +387,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const includeMeta = metadataIncluded || ssrMeta;
 
   const base = {
-    items: page.map((p) => p.item),
+    items: page.map((p) => (ssrMeta ? stripSsrItem(p.item) : p.item)),
     total,
     offset: q.offset,
     limit: q.limit,
@@ -374,6 +404,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     typeCounts: includeMeta || ssrMeta ? topCounts(typeCountsMap, 10) : [],
     subCount,
     soloCount,
+    t98Count,
     actors: metadataIncluded || ssrMeta ? catalog.actorTotals : [],
     actorTotals: metadataIncluded || ssrMeta ? catalog.actorTotals : [],
     genreTotals: metadataIncluded && !opts.ssrMeta ? catalog.genreTotals : [],
@@ -424,6 +455,7 @@ export function movieFirstPage(catalog, code) {
       typeCounts: [],
       subCount: 0,
       soloCount: 0,
+      t98Count: 0,
       actors: [],
       actorTotals: [],
       genreTotals: [],
@@ -455,6 +487,7 @@ export function movieFirstPage(catalog, code) {
     typeCounts: [],
     subCount: p.hasSub ? 1 : 0,
     soloCount: p.solo ? 1 : 0,
+    t98Count: p.t98 ? 1 : 0,
     actors: [],
     actorTotals: [],
     genreTotals: [],
@@ -533,6 +566,7 @@ export function batchItems(catalog, body) {
     typeCounts: [],
     subCount: 0,
     soloCount: 0,
+    t98Count: 0,
     actors: [],
     actorTotals: [],
     genreTotals: [],

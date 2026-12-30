@@ -11,7 +11,7 @@
  * submissions and feedback use the LTX_KV binding when available.
  */
 
-import { loadCatalog, queryCatalog, batchItems, catalogSummary } from './catalog.js';
+import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem } from './catalog.js';
 
 const PROTOCOL = 'ltx-api-response-v1';
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -444,6 +444,58 @@ async function dispatch(method, url, request, env, body) {
 
   if (path === '/api/trending/pulse' && method === 'POST') {
     return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/announcement' && method === 'GET') {
+    return { status: 200, data: { announcement: null } };
+  }
+
+  if (path === '/api/feedback/link-status' && method === 'GET') {
+    return { status: 200, data: { counts: {}, reported: [] } };
+  }
+
+  if (path === '/api/feedback/link-cancel' && method === 'POST') {
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/resources/release' && method === 'POST') {
+    return { status: 200, data: { ok: true } };
+  }
+
+  if (path === '/api/resources/claim' && method === 'POST') {
+    let catalog = null;
+    try {
+      catalog = await loadCatalog(env, request);
+    } catch (_) {}
+    const items = Array.isArray(body && body.items) ? body.items : [];
+    const results = [];
+    for (const reqItem of items.slice(0, 200)) {
+      const code = str(reqItem && reqItem.code, 64).toUpperCase();
+      const rid =
+        reqItem && reqItem.resourceId != null && reqItem.resourceId !== ''
+          ? String(reqItem.resourceId)
+          : '';
+      if (!code || !catalog) continue;
+      const p = findItem(catalog, code);
+      if (!p) continue;
+      const rawItem = p.item;
+      let link = rawItem.link || '';
+      let outRid = null;
+      if (Array.isArray(rawItem.resources) && rawItem.resources.length) {
+        let r = null;
+        if (rid) r = rawItem.resources.find((x) => String(x.id) === rid) || null;
+        if (!r) r = rawItem.resources[0];
+        if (r) {
+          link = r.link || link;
+          outRid = r.id != null ? r.id : null;
+        }
+      }
+      if (!link) continue;
+      const row = { code, link };
+      if (outRid !== null) row.resourceId = outRid;
+      results.push(row);
+    }
+    return { status: 200, data: { results, newlyClaimed: [] } };
   }
 
   if (path === '/api/auth/me' && method === 'GET') {
