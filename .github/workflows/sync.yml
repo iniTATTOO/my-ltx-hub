@@ -36,6 +36,18 @@ jobs:
       - name: 同步 LTX 每日全量快照
         run: python scripts/sync_ltx_catalogue.py
 
+      - name: 合并 LTX 镜像快照（只补缺失字段，新增资源去重）
+        continue-on-error: true
+        run: python scripts/merge_mirror_snapshots.py --budget 240
+
+      - name: 从 JavDB 补齐缺失元数据（仅既有作品，仅填空白字段）
+        continue-on-error: true
+        run: python scripts/fill_javdb_gaps.py --limit 100 --budget 240 --gap 1.0
+
+      - name: 从 SubtitleCat / JavFree 补齐字幕与长截图
+        continue-on-error: true
+        run: python scripts/backfill_subtitles_shots.py --subtitle-limit 40 --shot-limit 200 --budget 240
+
       - name: 压缩目录数据
         run: python -c "import gzip; raw=open('data/movies.json','rb').read(); open('data/movies.json.gz','wb').write(gzip.compress(raw,9))"
 
@@ -48,7 +60,7 @@ jobs:
       - name: 检查是否有变更
         id: verify
         run: |
-          git add data/movies.json data/movies.json.gz data/chunks data/movies-manifest.json data/code-index.json
+          git add data/movies.json data/movies.json.gz data/chunks data/movies-manifest.json data/code-index.json data/mirror-sources-state.json data/javdb-gap-cache.json data/subtitle-checked.json
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "没有需要更新的 LTX 数据"
