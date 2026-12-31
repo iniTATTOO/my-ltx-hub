@@ -2693,6 +2693,19 @@ function applySnapshot(user, snapshot) {
 // Mirrors the original client's level/quota table:
 //   guest = 60/day; Lv.1..Lv.5 = 120/240/480/960/1920; Lv.6 = unlimited.
 const QUOTA_TIER_LIMITS = [60, 120, 240, 480, 960, 1920, null];
+
+// Local deploy override: any account whose email appears in this set is treated
+// as Lv.6 (unlimited daily claim quota) regardless of its score.  Add your
+// own email here when running a personal mirror.  Emails must be lowercased.
+const UNLOCKED_ACCOUNT_EMAILS = new Set([
+  '1150717931@qq.com',
+]);
+
+// Future placeholder: when you want IP-based exemption too, list the public
+// IPv4 addresses here.  Left empty for now.
+const UNLOCKED_CLIENT_IPS = new Set([
+  // '203.0.113.10',
+]);
 const ACCOUNT_LEVEL_MIN_SCORES = [0, 50, 200, 500, 1200, 3000];
 const QUOTA_TIER_COLLECTION_CAPS = [
   { fav_actor: 20, block_actor: 20, expect: 20 },
@@ -2714,8 +2727,19 @@ function quotaTierForScore(score) {
 }
 
 function accountQuotaTier(user) {
+  // Whitelist override: privileged accounts get Lv.6 (unlimited) directly.
+  if (user && typeof user.email === 'string' && user.email) {
+    const em = user.email.trim().toLowerCase();
+    if (UNLOCKED_ACCOUNT_EMAILS.has(em)) return 6;
+  }
   const score = user && user.contribution ? Number(user.contribution.score) || 0 : 0;
   return quotaTierForScore(score);
+}
+
+function ipIsUnlocked(request) {
+  if (!UNLOCKED_CLIENT_IPS.size) return false;
+  const ip = clientIpOf(request);
+  return ip && UNLOCKED_CLIENT_IPS.has(ip);
 }
 
 function quotaLimitForTier(tier) {
@@ -2848,7 +2872,9 @@ async function readQuotaState(request, env, user = null) {
   const { day, resetAt } = quotaDayInfo(now);
   const ip = clientIpOf(request);
   const uid = user && typeof user.uid === 'string' && user.uid ? user.uid : '';
-  const tier = uid ? accountQuotaTier(user) : 0;
+  let tier = uid ? accountQuotaTier(user) : 0;
+  // IP whitelist override (no login needed): treat as Lv.6.
+  if (tier !== 6 && ipIsUnlocked(request)) tier = 6;
   const key = 'claimq:' + day + ':' + (uid ? 'u:' + uid : ip);
   let codes = [];
   const KV = env && env.LTX_KV;
