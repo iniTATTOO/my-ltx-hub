@@ -130,6 +130,17 @@ const WINDOW_MS = Object.freeze({
   '30d': 30 * 24 * 60 * 60 * 1000,
 });
 
+/** Return the validated trend window needed to preload pulse counters, if any. */
+export function requestedTrendWindow(rawParams) {
+  const p = rawParams && typeof rawParams === 'object' ? rawParams : {};
+  if (p.recommend && typeof p.recommend === 'object' && p.recommend.similarTo) return null;
+  const sort = p.sort;
+  if (!sort || typeof sort !== 'object' || Array.isArray(sort) || sort.field !== 'trending') return null;
+  if (sort.dir !== 'asc' && sort.dir !== 'desc') return null;
+  const window = p.trendWindow === undefined ? '24h' : p.trendWindow;
+  return typeof window === 'string' && WINDOW_MS[window] ? window : null;
+}
+
 let cachePromise = null;
 
 export function loadCatalog(env, request) {
@@ -486,19 +497,23 @@ function validateBatchParams(p) {
 
 /**
  * Local trending score.  The original service exposes a live trend feed that
- * is not part of our own catalogue, so this derives a deterministic heat
- * score from the engagement counters we already own and decays it over the
- * selected window.  API responses label the source as "local" so clients can
- * distinguish it from the original's live numbers.
+ * is not part of our own catalogue, so this combines the engagement counters we
+ * own with anonymous pulse events recorded by this deployment and decays it
+ * over the selected window. API responses label the source as "local".
  */
-function trendFor(p, window, now) {
+function trendFor(p, window, now, pulseCounts) {
   const spanDays = window === '7d' ? 7 : window === '30d' ? 30 : 1;
+  const pulse = pulseCounts instanceof Map ? pulseCounts.get(String(p.code || '').toUpperCase()) : null;
+  const pulseWant = pulse ? Number(pulse.want) || 0 : 0;
+  const pulseDownload = pulse ? Number(pulse.download) || 0 : 0;
   const activity =
     p.comments * 4 +
     p.people * 3 +
     p.likers * 5 +
     p.lists * 0.1 +
-    Math.sqrt(Math.max(0, p.votes)) * 1.5;
+    Math.sqrt(Math.max(0, p.votes)) * 1.5 +
+    pulseWant * 1 +
+    pulseDownload * 3;
   if (!(activity > 0)) return null;
   const days = p.added > 0 ? Math.max(0, (now - p.added) / 86400000) : 3650;
   const weight = 0.05 + 0.95 * Math.pow(0.5, days / spanDays);
@@ -780,6 +795,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
     }
   }
   const now = Date.now();
+  const pulseCounts = opts.pulseCounts instanceof Map ? opts.pulseCounts : null;
   const sets = {
     want: q.wantCodes ? new Set(q.wantCodes.map((c) => String(c).toUpperCase())) : null,
     actors: q.actorKeys && q.actorKeys.length ? new Set(q.actorKeys) : null,
@@ -814,7 +830,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   } else if (q.sort.field === 'trending') {
     trendMap = new Map();
     matched = matched.filter((p) => {
-      const trend = trendFor(p, q.trendWindow, now);
+      const trend = trendFor(p, q.trendWindow, now, pulseCounts);
       if (!trend) return false;
       trendMap.set(p, trend);
       return true;
@@ -1041,8 +1057,12 @@ export function relatedItems(catalog, code, limit = 12) {
     .map((x) => x.p.item);
 }
 
-export function batchItems(catalog, body) {
-  const data = queryCatalog(catalog, body, { batch: true, metadataIncluded: false });
+export function batchItems(catalog, body, opts = {}) {
+  const data = queryCatalog(catalog, body, {
+    batch: true,
+    metadataIncluded: false,
+    pulseCounts: opts.pulseCounts,
+  });
   return { items: data.items, snapshot: data.snapshot };
 }
 

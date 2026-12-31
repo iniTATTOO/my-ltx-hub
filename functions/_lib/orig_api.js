@@ -11,7 +11,7 @@
  * submissions and feedback use the LTX_KV binding when available.
  */
 
-import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem, loadPublicLists } from './catalog.js';
+import { loadCatalog, queryCatalog, batchItems, catalogSummary, findItem, loadPublicLists, requestedTrendWindow } from './catalog.js';
 import { foldHan } from './han-variants.js';
 
 const PROTOCOL = 'ltx-api-response-v1';
@@ -549,6 +549,108 @@ async function listItems(KV, prefix) {
   return items;
 }
 
+// Anonymous trending pulse events (want / download clicks) are aggregated into
+// hourly buckets inside UTC day keys.  They are best-effort telemetry: a failed
+// write must never break the user action that produced the event.
+const PULSE_ACTIONS = new Set(['want', 'download']);
+const PULSE_MAX_EVENTS = 500;
+const PULSE_HOUR_MS = 60 * 60 * 1000;
+const PULSE_DAY_MS = 24 * PULSE_HOUR_MS;
+const PULSE_PREFIX = 'pulse:d:';
+const PULSE_TTL_SECONDS = 40 * 24 * 60 * 60;
+
+function pulseHourOf(ms) {
+  return Math.floor(ms / PULSE_HOUR_MS);
+}
+
+function pulseDayKey(hour) {
+  return PULSE_PREFIX + new Date(hour * PULSE_HOUR_MS).toISOString().slice(0, 10);
+}
+
+function cleanPulseCode(value) {
+  const code = String(value == null ? '' : value).trim().toUpperCase();
+  return code.length <= 64 && /^[A-Z0-9][A-Z0-9._-]*$/.test(code) ? code : '';
+}
+
+async function recordTrendPulse(env, events) {
+  const KV = env && env.LTX_KV;
+  if (!KV || !events.length) return;
+  const now = Date.now();
+  const hour = pulseHourOf(now);
+  const key = pulseDayKey(hour);
+  const hourKey = String(hour);
+  try {
+    let day = await KV.get(key, 'json');
+    if (!day || typeof day !== 'object' || !day.hours || typeof day.hours !== 'object') {
+      day = { hours: {} };
+    }
+    const bucket = Object.prototype.hasOwnProperty.call(day.hours, hourKey) && day.hours[hourKey] && typeof day.hours[hourKey] === 'object'
+      ? day.hours[hourKey]
+      : {};
+    for (const { code, action } of events) {
+      const current = Object.prototype.hasOwnProperty.call(bucket, code) ? bucket[code] : null;
+      let want = Array.isArray(current) ? Math.max(0, Number(current[0]) || 0) : 0;
+      let download = Array.isArray(current) ? Math.max(0, Number(current[1]) || 0) : 0;
+      if (action === 'want') want++;
+      else download++;
+      bucket[code] = [want, download];
+    }
+    day.hours[hourKey] = bucket;
+    day.updatedAt = now;
+    await kvPut(KV, key, JSON.stringify(day), { expirationTtl: PULSE_TTL_SECONDS });
+  } catch (_) {
+    // Ignore telemetry write failures; the foreground action still succeeds.
+  }
+}
+
+async function loadTrendPulseCounts(env, window) {
+  const KV = env && env.LTX_KV;
+  if (!KV) return null;
+  const hours = window === '7d' ? 168 : window === '30d' ? 720 : 24;
+  const nowHour = pulseHourOf(Date.now());
+  const startHour = nowHour - hours + 1;
+  const startDay = Math.floor((startHour * PULSE_HOUR_MS) / PULSE_DAY_MS) * PULSE_DAY_MS;
+  const endDay = Math.floor((nowHour * PULSE_HOUR_MS) / PULSE_DAY_MS) * PULSE_DAY_MS;
+  const keys = [];
+  for (let ms = startDay; ms <= endDay; ms += PULSE_DAY_MS) {
+    keys.push(PULSE_PREFIX + new Date(ms).toISOString().slice(0, 10));
+  }
+  let days;
+  try {
+    days = await Promise.all(keys.map((key) => KV.get(key, 'json').catch(() => null)));
+  } catch (_) {
+    return null;
+  }
+  const counts = new Map();
+  for (const day of days) {
+    if (!day || typeof day !== 'object' || !day.hours || typeof day.hours !== 'object') continue;
+    for (const [hourRaw, bucket] of Object.entries(day.hours)) {
+      const hour = Number(hourRaw);
+      if (!Number.isFinite(hour) || hour < startHour || hour > nowHour || !bucket || typeof bucket !== 'object') continue;
+      for (const [code, pair] of Object.entries(bucket)) {
+        if (!Array.isArray(pair)) continue;
+        const want = Math.max(0, Number(pair[0]) || 0);
+        const download = Math.max(0, Number(pair[1]) || 0);
+        if (!want && !download) continue;
+        const cur = counts.get(code) || { want: 0, download: 0 };
+        cur.want += want;
+        cur.download += download;
+        counts.set(code, cur);
+      }
+    }
+  }
+  return counts;
+}
+
+async function withTrendPulse(env, rawParams, opts) {
+  const window = requestedTrendWindow(rawParams);
+  if (window) {
+    const pulseCounts = await loadTrendPulseCounts(env, window);
+    if (pulseCounts) return { ...opts, pulseCounts };
+  }
+  return opts;
+}
+
 // ---------------------------------------------------------------------------
 // API route handlers. All return { data, status } to be encrypted.
 // ---------------------------------------------------------------------------
@@ -561,7 +663,7 @@ async function handleItems(method, url, request, env, body) {
     if (params.offset !== undefined) params.offset = Number(params.offset);
     let data;
     try {
-      data = queryCatalog(catalog, params, { metadataIncluded: true });
+      data = queryCatalog(catalog, params, await withTrendPulse(env, params, { metadataIncluded: true }));
     } catch (err) {
       if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
       if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
@@ -577,7 +679,7 @@ async function handleItems(method, url, request, env, body) {
     const metadataIncluded = p.metadata !== false;
     let data;
     try {
-      data = queryCatalog(catalog, p, { metadataIncluded });
+      data = queryCatalog(catalog, p, await withTrendPulse(env, p, { metadataIncluded }));
     } catch (err) {
       if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
       if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
@@ -587,7 +689,7 @@ async function handleItems(method, url, request, env, body) {
   }
   if (url.pathname === '/api/items/batch' && method === 'POST') {
     try {
-      return { status: 200, data: batchItems(catalog, body) };
+      return { status: 200, data: batchItems(catalog, body, await withTrendPulse(env, body, {})) };
     } catch (err) {
       if (err && err.code === 'invalidQuery') return { status: 400, data: { reason: 'invalidQuery' } };
       if (err && err.code === 'snapshotExpired') return { status: 409, data: { reason: 'snapshotExpired' } };
@@ -3275,6 +3377,19 @@ async function dispatch(method, url, request, env, body, ctx) {
   if (lists) return lists;
 
   if (path === '/api/trending/pulse' && method === 'POST') {
+    const b = body && typeof body === 'object' ? body : {};
+    const rawEvents = b.events;
+    if (!Array.isArray(rawEvents) || rawEvents.length > PULSE_MAX_EVENTS) {
+      return { status: 400, data: { error: '参数无效', reason: 'invalidEvents' } };
+    }
+    const events = [];
+    for (const ev of rawEvents) {
+      if (!ev || typeof ev !== 'object') continue;
+      const code = cleanPulseCode(ev.code);
+      const action = typeof ev.action === 'string' ? ev.action.toLowerCase() : '';
+      if (code && PULSE_ACTIONS.has(action)) events.push({ code, action });
+    }
+    await recordTrendPulse(env, events);
     return { status: 200, data: { ok: true } };
   }
 
