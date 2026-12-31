@@ -67,6 +67,9 @@ jobs:
       - name: 规范有链标记（hasLink）
         run: python scripts/normalize_link_flags.py
 
+      - name: 补全多资源列表（resources）
+        run: python scripts/normalize_resources.py
+
       - name: 压缩目录数据
         run: python -c "import gzip; raw=open('data/movies.json','rb').read(); open('data/movies.json.gz','wb').write(gzip.compress(raw,9))"
 

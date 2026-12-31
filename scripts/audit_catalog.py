@@ -104,12 +104,15 @@ def main() -> int:
                 all_fp_owner[fp] = code
             if str(it.get("linkType") or "") != ftype:
                 fail("link_type_mismatch", code, f"linkType={it.get('linkType')!r} link={ftype}")
+            extra_link_fps = set()
             for extra in it.get("links") or []:
                 etype, esize, ehash = fingerprint(extra)
                 if not etype:
                     fail("bad_extra_link", code, str(extra)[:100])
                     continue
                 efp = (etype, esize, ehash)
+                if efp != fp:
+                    extra_link_fps.add(efp)
                 if efp in all_fp_owner and all_fp_owner[efp] != code:
                     fail("duplicate_extra_fingerprint", code, f"same resource as {all_fp_owner[efp]}")
                 else:
@@ -132,8 +135,14 @@ def main() -> int:
                     fail("duplicate_resource_fingerprint", code, f"same resource as {all_fp_owner[rfp]}")
                 else:
                     all_fp_owner[rfp] = code
-            if it.get("resources") and fp not in resource_fps:
-                fail("primary_not_in_resources", code, "primary link missing from resource metadata")
+            if it.get("resources"):
+                if fp not in resource_fps:
+                    fail("primary_not_in_resources", code, "primary link missing from resource metadata")
+                for efp in extra_link_fps:
+                    if efp not in resource_fps:
+                        fail("extra_link_not_in_resources", code, "links[] entry missing from resources metadata")
+            elif extra_link_fps:
+                fail("multi_links_without_resources", code, "multiple distinct links have no resources metadata")
 
         cover = str(it.get("cover") or "")
         if cover and PLACEHOLDER.search(cover):
