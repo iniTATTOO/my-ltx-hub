@@ -2,7 +2,7 @@
 
 本工程是针对 `Jasna-LTX 资源库` 的 1:1 完整技术复刻，具备**零维护、全自动定时同步、纯前端极速响应、暗黑设计系统与下载器直接联动**的能力。
 
-> 主站：<https://ltx.ltxrl.de/>（备用：<https://msinc-ltx-hub.pages.dev/>）
+> 主站：<https://initattoo-ltx.pages.dev/>（备用：<https://msinc-ltx-hub.pages.dev/>）
 
 ---
 
@@ -170,9 +170,9 @@ jasna-ltx/
 
 ## 📡 RSS 订阅（最新入库）
 
-站点提供一个自动生成的 RSS：<https://ltx.ltxrl.de/rss.xml>
+站点提供一个自动生成的 RSS：<https://initattoo-ltx.pages.dev/rss.xml>
 
-- 内容：按入库时间倒序的最新 100 个已入库作品，`<link>` 指向作品详情页（`https://ltx.ltxrl.de/movie/<CODE>`），只含标题、番号、演员、发行日期、片商、入库日期等公开元数据；**不含真实下载链接、magnet 或 enclosure**，下载仍需在站内按账号/IP 额度领取。
+- 内容：按入库时间倒序的最新 100 个已入库作品，`<link>` 指向作品详情页（`https://initattoo-ltx.pages.dev/movie/<CODE>`），只含标题、番号、演员、发行日期、片商、入库日期等公开元数据；**不含真实下载链接、magnet 或 enclosure**，下载仍需在站内按账号/IP 额度领取。
 - 更新：`.github/workflows/sync.yml` 在每次同步任务中运行 `scripts/gen_rss.py` 重新生成并提交 `rss.xml`，也可手动 workflow_dispatch。
 - qBittorrent：可以把上述 URL 当作新作通知源阅读标题与作品页链接，但 RSS 不再提供可直接下载的磁力 URI，不能再用它绕过站内领取额度做自动下载。
 - 本地重新生成：`python scripts/gen_rss.py`（可设 `LTX_RSS_LIMIT` 控制条数）。
@@ -233,7 +233,7 @@ jasna-ltx/
 
 > 主站现已默认使用原版前端；`/v2` 作为带翻译按钮的备用/预览页保留。
 
-- 入口：<https://ltx.ltxrl.de/v2>（片单广场：<https://ltx.ltxrl.de/v2playlist.html>）；旧版首页 `/` 与下载设置、下载记录、想看、提交等完整功能继续保留。
+- 入口：<https://initattoo-ltx.pages.dev/v2>（片单广场：<https://initattoo-ltx.pages.dev/v2playlist.html>）；旧版首页 `/` 与下载设置、下载记录、想看、提交等完整功能继续保留。
 - 数据：2026-12-29 原站全量快照 14190 条与本站数据合并为 **15566 条（14011 已确认 / 1555 待确认，26 个分片，更新于 2026-12-29T00:26:43.137Z）**；保留本站已有的下载链接与独有数据，并沿用原站快照顺序与评分/评分人数。`/v2` 从 `movies-manifest.json` + 分片加载，不再只显示 SSR 的前 60 条；manifest/分片请求带 cache-bust，数据更新后要重跑 `_gen_v2.py` 以刷新 SSR 顶部总数。
 - 界面：原站顶栏（收藏/期待/片单/提交/更新日志/设置/语言/用户）、侧栏女优筛选、快捷栏（评分/热门/推荐/随机/筛选/多选）、收藏心形按钮；`v2playlist` 为原站片单广场（40 个片单）；**更新日志**弹窗为原站 3 个版本 20 条更新；**个人中心**弹窗提供 登录/注册/恢复码 三个 tab（镜像不接原站账号，按钮提示并给出原站链接，账号系统本身由原站 + Cloudflare Turnstile 提供）。
 - 设置（齿轮图标，`_gen_v2prefs.py` 生成、偏好存 `localStorage['v2.prefs']`）：主题（深色/浅色/系统）、封面（竖图/横图）、翻页方式（瀑布流/分页，60 条/页）、原标题、入库时间、详情链接、字幕标识、隐藏已下载/隐藏收藏、下载后移除收藏、精简 ed2k 文件名、纯封面（悬停前隐藏编号/徽标/操作按钮，保留评分）。各设置项已本地实测。

@@ -4,7 +4,7 @@
 // @version      2.7
 // @description  在 Jasna-LTX 资源库将下载任务直接提交到 115 云下载、aria2、qBittorrent、BitComet、迅雷或 CloudDrive2（可在「下载设置」配置）
 // @match        https://ltxlib.dpdns.org/*
-// @match        https://ltx.ltxrl.de/*
+// @match        https://initattoo-ltx.pages.dev/*
 // @match        https://*.ltxrl.de/*
 // @match        https://msinc-ltx-hub.pages.dev/*
 // @match        https://*.msinc-ltx-hub.pages.dev/*
