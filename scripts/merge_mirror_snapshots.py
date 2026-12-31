@@ -223,7 +223,7 @@ def fetch(url, etag=None, timeout=90):
         raise
 
 
-def fill_existing(it, src, stats):
+def fill_existing(it, src, stats, genre_rev):
     changed = False
     def put(key, val):
         nonlocal changed
@@ -254,7 +254,7 @@ def fill_existing(it, src, stats):
     for key in ("title", "title_zh", "date", "maker", "director", "url", "subtitle"):
         put(key, src.get(key))
     put("actors", src.get("actors") if isinstance(src.get("actors"), list) and src.get("actors") else None)
-    put("genres", src.get("genres") if isinstance(src.get("genres"), list) and src.get("genres") else None)
+    put("genres", normalize_genres(src.get("genres"), genre_rev) if isinstance(src.get("genres"), list) else None)
     put("cover", src.get("cover"))
     put("shot", src.get("shot"))
     if not it.get("score") and isinstance(src.get("score"), (int, float)) and src.get("score") > 0:
@@ -331,7 +331,7 @@ def main():
                 cu = code.upper()
                 if cu in by:
                     it = by[cu]
-                    if fill_existing(it, si, stats):
+                    if fill_existing(it, si, stats, genre_rev):
                         changed_any = True
                     if links_of(it) and not it.get("hasLink"):
                         it["hasLink"] = True
