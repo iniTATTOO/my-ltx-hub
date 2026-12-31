@@ -15,3 +15,11 @@ __pycache__/
 
 # 本地版：图片缓存（可能几个 GB，只留在这台电脑，不进 Git）
 local/cache/
+
+# LTX claim 账号池与运行状态（含明文密码，绝不进 Git）
+accounts.json
+data/ltx_claim_state.json
+data/*-claim-*.json
+
+# LTX claim 批量生产本地状态目录（含账号凭证 + 历史 links + 报告，绝不进 Git）
+ltx_claim_local/
