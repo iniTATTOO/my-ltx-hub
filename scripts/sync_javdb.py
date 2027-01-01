@@ -24,7 +24,7 @@ from actor_utils import clean_actors
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
-BASES = ["https://javdb.com", "https://javdb570.com"]
+BASES = ["https://javdb583.com","https://javdb584.com","https://javdb585.com","https://javdb586.com"]
 
 
 def log(*a):
