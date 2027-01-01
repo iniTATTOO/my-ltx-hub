@@ -18,12 +18,14 @@
 import { loadCatalog, findItem } from '../_lib/catalog.js';
 import { gate } from '../_lib/gate.js';
 
-const NO_STORE = { 'Cache-Control': 'no-store' };
+// 只让浏览器缓存，不放边缘共享：同一个番号重复点击不必再解析一次 20MB catalog，
+// 用 private 是为了避免直链被边缘节点分发给其他访客。
+const CACHE = { 'Cache-Control': 'private, max-age=300' };
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...NO_STORE },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CACHE },
   });
 }
 

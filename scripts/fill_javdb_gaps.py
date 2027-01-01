@@ -38,12 +38,20 @@ DATA = os.path.join(ROOT, "data", "movies.json")
 CACHE = os.path.join(ROOT, "data", "javdb-gap-cache.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
-BASES = ( "https://javdb583.com","https://javdb584.com","https://javdb585.com","https://javdb586.com")
-FETCH_TIMEOUT = 75  # 详情页资源多，实测 30s 拉不完一个页面
+# 实测 585/583/582 最快（首页 0.35 / 0.41 / 0.60s）。只保留这 3 个：
+# 候选里大量番号在 javdb 上根本不存在，每多挂一个镜像就多一轮注定失败的请求。
+BASES = ("https://javdb585.com", "https://javdb583.com", "https://javdb582.com")
+FETCH_TIMEOUT = 10  # 单请求实测 0.4~2s，10s 足够；超时给太长只会让死站拖住整条
 # cookie 域与 url 判定要认全部镜像，否则镜像站导出的 cookie 会被当成无关域丢掉。
-JAVDB_HOSTS = tuple(urllib.parse.urlparse(b).netloc.lower() for b in BASES) + ("javdb.com",)
+JAVDB_HOSTS = tuple(urllib.parse.urlparse(b).netloc.lower() for b in BASES) + (
+    "javdb.com", "javdb580.com", "javdb581.com", "javdb584.com", "javdb586.com",
+)
 COOKIE_HEADER = ""
 SEARCH_BLOCKED = False
+# 同一镜像连续失败这么多次后，本次运行内不再请求它（熔断）。
+MIRROR_MAX_FAILS = 3
+MIRROR_FAILS = {}
+MIRROR_DEAD = set()
 
 RE_TAG = re.compile(r"<[^>]+>")
 RE_WS = re.compile(r"[\s　]+")
@@ -234,29 +242,50 @@ def proxify(url, w=360, h=500):
     return ""
 
 
+def _mirror_of(url):
+    return urllib.parse.urlparse(url).netloc.lower()
+
+
 def fetch_html(url):
     """取页面 HTML。
 
     javdb 各镜像都挂在 Cloudflare 后面，urllib / curl 的 TLS 指纹会被判为 bot
     （403 + "Just a moment..." 挑战页），只有模拟真实浏览器指纹才能拿到 HTML，
     所以这里走 curl_cffi。UA 由 impersonate 一并设置，不要手动覆盖，否则指纹对不上。
+
+    熔断：某个镜像连续失败 MIRROR_MAX_FAILS 次后就置为不可用，本次运行不再请求。
+    候选里大量番号在 javdb 上查不到，没有熔断时每条候选都要把死掉的镜像试一遍，
+    单条耗时会被拖到几十秒。
     """
+    host = _mirror_of(url)
+    if host in MIRROR_DEAD:
+        raise RuntimeError("mirror disabled after repeated failures: " + host)
     headers = {
         "Accept-Language": "zh-CN,zh;q=0.9",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
     if COOKIE_HEADER:
         headers["Cookie"] = COOKIE_HEADER
-    if cffi_requests is not None:
-        r = cffi_requests.get(url, impersonate="chrome", headers=headers,
-                              timeout=FETCH_TIMEOUT, allow_redirects=True)
-        r.raise_for_status()
-        return r.text
-    # 回退：标准库没有浏览器 TLS 指纹，很可能被 Cloudflare 判为 bot 而拿不到正文。
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    req.add_header("User-Agent", UA)
-    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
-        return r.read().decode("utf-8", "ignore")
+    try:
+        if cffi_requests is not None:
+            r = cffi_requests.get(url, impersonate="chrome", headers=headers,
+                                  timeout=FETCH_TIMEOUT, allow_redirects=True)
+            r.raise_for_status()
+            text = r.text
+        else:
+            # 回退：标准库没有浏览器 TLS 指纹，很可能被 Cloudflare 判为 bot 而拿不到正文。
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            req.add_header("User-Agent", UA)
+            with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
+                text = r.read().decode("utf-8", "ignore")
+    except Exception:
+        n = MIRROR_FAILS.get(host, 0) + 1
+        MIRROR_FAILS[host] = n
+        if n >= MIRROR_MAX_FAILS:
+            MIRROR_DEAD.add(host)
+        raise
+    MIRROR_FAILS[host] = 0
+    return text
 
 
 def _cookie_pairs_from_file(path):

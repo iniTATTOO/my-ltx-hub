@@ -61,6 +61,10 @@ def proxify_cover(url: str) -> str:
         return url
     if not url.startswith(("http://", "https://")):
         return ""
+    # hsck 图床是裸 IP + 8443 端口。Cloudflare Workers 取不到它（实测 /api/img 返回
+    # 502），但浏览器直连能正常渲染、证书也不报错，所以这里保持直链不包装。
+    if "23.225.11.173" in url:
+        return url
     return "/api/img?w=360&h=500&u=" + quote(url, safe="")
 
 
