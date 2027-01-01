@@ -18,8 +18,11 @@ local/cache/
 
 # LTX claim 账号池与运行状态（含明文密码，绝不进 Git）
 accounts.json
+accounts.json.bak
+accounts*.json
 data/ltx_claim_state.json
 data/*-claim-*.json
 
 # LTX claim 批量生产本地状态目录（含账号凭证 + 历史 links + 报告，绝不进 Git）
 ltx_claim_local/
+ltx_profiles/
