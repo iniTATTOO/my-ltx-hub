@@ -33,7 +33,7 @@ import csv
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -80,7 +80,15 @@ class DedupStore:
             json.dumps(self._movies, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
-        os.replace(tmp, self._movies_path)
+        # Windows 上 movies.json 可能被杀毒/索引进程短暂占用，重试 10 次
+        for attempt in range(10):
+            try:
+                os.replace(tmp, self._movies_path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(1.0)
 
     # ---- links CSV 历史加载（断点续传） -------------------------------------
 
@@ -172,7 +180,6 @@ class DedupStore:
                 if added_raw:
                     try:
                         # CSV 格式是 '2026-12-28'，转成 Unix 时间戳
-                        from datetime import datetime, timezone
                         dt = datetime.strptime(added_raw, "%Y-%m-%d").replace(tzinfo=timezone.utc)
                         target["added_at"] = int(dt.timestamp())
                     except (ValueError, TypeError):
