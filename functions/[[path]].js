@@ -271,6 +271,13 @@ async function handleRequest(context) {
   // ---- / ----
   if (path === '/') {
     const params = url.searchParams;
+    // 纯首页（无任何查询参数）直接返回静态壳，由 v2.js 客户端拉 chunks 渲染。
+    // 原因：数据涨到 1.9 万条后，SSR 首页要读 20MB catalog 再全量渲染，
+    // 实测 TTFB 5.8s 起、最坏直接 120s 超时。带参数的请求（actor 页等）保持原逻辑。
+    if ([...params.keys()].length === 0) {
+      const shell = await getShell(env, request, origin);
+      return htmlResponse(shell, 200, method);
+    }
     const hasSsrBreakingParam = SSR_ONLY_QUERY_KEYS.some((k) => params.has(k));
     const actor = params.get('actor');
     const onlyActor = actor && [...params.keys()].every((k) => k === 'actor');

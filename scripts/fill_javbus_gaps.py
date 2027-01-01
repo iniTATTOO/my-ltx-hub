@@ -294,6 +294,8 @@ def main():
     ap.add_argument("--limit", type=int, default=120)
     ap.add_argument("--budget", type=float, default=240)
     ap.add_argument("--gap", type=float, default=0.6)
+    ap.add_argument("--m3u8-only", action="store_true",
+                    help="only process items whose linkType is m3u8")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--try-code-url", action="store_true",
                     help="also try JavBus /CODE for items without a JavBus URL (or with a non-JavBus URL)")
@@ -319,6 +321,8 @@ def main():
     changed_any = False
     targets = []
     for it in items:
+        if args.m3u8_only and str(it.get("linkType") or "") != "m3u8":
+            continue
         if args.numeric_prefix_only and not re.match(
             r"^\d{2,4}[A-Z]+-\d+$", str(it.get("code") or "").strip().upper()
         ):

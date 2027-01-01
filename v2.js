@@ -87,6 +87,10 @@
     var link = it.link || '';
     var hasLink = itemHasLink(it);
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
+    // m3u8 是 HLS 流媒体播放源，与 ed2k/magnet 这类 P2P 下载源性质不同，卡片上加角标区分
+    var typeBadge = (lt === 'm3u8')
+      ? '<span class="v2type-badge" style="position:absolute;right:8px;bottom:32px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;line-height:16px;background:rgba(6,182,212,.92);color:#fff;letter-spacing:.02em;pointer-events:none;z-index:3" title="HLS 流媒体资源，可在线播放" aria-label="HLS 流媒体资源">HLS</span>'
+      : '';
     var sz = sizeStr(it.size);
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
     var act;
@@ -105,7 +109,7 @@
       '<div data-v-3de91808="" class="cover"><div data-v-3de91808="" class="ph" aria-hidden="true"><span data-v-3de91808="">' + esc(prefix) + '</span><b data-v-3de91808="">' + esc(num) + '</b></div>' +
       '<a data-v-3de91808="" class="cover-btn v2cover" href="' + detailHref + '" aria-label="查看 ' + code + ' 详情"><img data-v-3de91808="" loading="lazy" decoding="async" src="' + esc(cover) + '" alt="' + esc(code) + '" referrerpolicy="no-referrer" class="in"></a>' +
       '<button data-v-3de91808="" class="code" type="button" title="复制番号" aria-label="复制番号 ' + code + '" onclick="v2copyCode(this,event)"><span data-v-3de91808="">' + code + '</span>' + iconSvg('copy', 11) + '</button>' +
-      tools + scoreHtml + '</div>' +
+      tools + typeBadge + scoreHtml + '</div>' +
       '<button class="v2selbox" type="button" aria-label="选择 ' + code + '" onclick="v2selToggle(event,this.closest(\'.v2card\'))"></button>' +
       '<div data-v-3de91808="" class="body"><h3 data-v-3de91808="" class="title" lang="ja" title="' + esc(title) + '"><a data-v-3de91808="" class="title-btn v2titlelink" href="' + detailHref + '" aria-label="查看 ' + code + ' 详情">' + esc(title) + '</a></h3>' +
       '<div data-v-3de91808="" class="who"><div data-v-3de91808="" class="tags">' + tags + '</div>' + cmt + timeHtml + detailLink + '</div>' + subRow +

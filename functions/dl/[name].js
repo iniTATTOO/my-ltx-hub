@@ -1,24 +1,23 @@
 /**
  * GET /dl/<番号 标题>.m3u8
  *
- * 给云盘 / 下载工具用的「带文件名入口」。
+ * 302 跳转到真实的 m3u8 源地址。
  *
- * 光鸭（迅雷系）云添加按 URL 末段命名文件，而源站地址末段固定是
- * index.m3u8，落盘全是 index.m3u8。
+ * 为什么改回 302 而不做代理：
+ *   - 代理模式要把播放列表和全部分片内容经 Cloudflare 转发，1768 条 m3u8
+ *     会产生大量 Workers 流量；302 只返回一行跳转指令，Pages 带宽消耗为零，
+ *     播放器直接连源站拉流。
+ *   - 之前改成代理是为了让光鸭（迅雷系）用路径末段命名文件，实测光鸭既不
+ *     读 URL 末段也不读 Content-Disposition，代理换来的收益为零。
  *
- * 关键：光鸭会**跟随重定向**并用最终地址取名，所以这里不能 302 到源站
- * （实测会被命名成 index.m3u8）。改成由本端点代理拉取 m3u8 内容直接返回
- * 200，请求地址不再变化，光鸭就只能用路径末段作为文件名。
- *
- * 分片地址必须重写成绝对 URL：原始 m3u8 里的分片多为相对路径，直接返回
- * 会导致下载器在本地找不到分片。
+ * 保留本路由的意义：浏览器手动下载时仍有一个带标题的入口地址，播放器也可
+ * 以直接拿它当跳板。
  *
  * 响应：
- *   200 m3u8 正文（分片已改写为绝对地址）
+ *   302 跳到真实 m3u8 地址
  *   400 路径里解析不出番号
  *   401 站点启用了访问密码但未通过校验
  *   404 条目不存在 / 该条目没有 m3u8 资源
- *   502 源站拉取失败
  *   503 catalog 读取失败
  */
 import { loadCatalog, findItem } from '../_lib/catalog.js';
@@ -44,22 +43,6 @@ function extractCode(name) {
   return first.toUpperCase();
 }
 
-/** 把 m3u8 里的相对分片地址改写为绝对地址，注释行原样保留。 */
-function absolutize(playlist, baseUrl) {
-  return playlist
-    .split(/\r?\n/)
-    .map((line) => {
-      const t = line.trim();
-      if (!t || t.startsWith('#')) return line;
-      try {
-        return new URL(t, baseUrl).href;
-      } catch {
-        return line;
-      }
-    })
-    .join('\n');
-}
-
 export async function onRequestGet({ request, env, params }) {
   // 与 /api/m3u8 保持一致：开密码的站点不允许绕过。
   const blocked = await gate(request, env);
@@ -83,28 +66,8 @@ export async function onRequestGet({ request, env, params }) {
     return new Response('no m3u8 resource', { status: 404 });
   }
 
-  let upstream;
-  try {
-    upstream = await fetch(link, {
-      headers: { 'User-Agent': 'Mozilla/5.0', Accept: '*/*' },
-      redirect: 'follow',
-    });
-  } catch {
-    return new Response('upstream unreachable', { status: 502 });
-  }
-  if (!upstream.ok) {
-    return new Response(`upstream ${upstream.status}`, { status: 502 });
-  }
-
-  const playlist = await upstream.text();
-  return new Response(absolutize(playlist, new URL(link)), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/vnd.apple.mpegurl',
-      // attachment 版本：部分下载器不认 inline，只按附件名保存。
-      // filename 用纯 ASCII（HTTP 头不能直接放中文），filename* 给完整 UTF-8 标题。
-      'Content-Disposition': `attachment; filename="${code}.m3u8"; filename*=UTF-8''${encodeURIComponent(decodeOnce(params.name))}`,
-      ...NO_STORE,
-    },
+  return new Response(null, {
+    status: 302,
+    headers: { Location: link, ...NO_STORE },
   });
 }

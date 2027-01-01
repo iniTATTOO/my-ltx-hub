@@ -47,6 +47,14 @@ def fingerprint(link: object):
     m = re.search(r"xt=urn:btih:([0-9A-Fa-f]{40})(?:&|$)", s)
     if s.startswith("magnet:?") and m:
         return ("magnet", "", m.group(1).lower())
+    # base32 形式的 btih（32 字符 A-Z2-7），与 resource_utils 保持同一身份规则
+    m32 = re.search(r"xt=urn:btih:([A-Za-z2-7]{32})(?:&|$)", s)
+    if s.startswith("magnet:?") and m32:
+        import base64
+        try:
+            return ("magnet", "", base64.b32decode(m32.group(1).upper()).hex())
+        except Exception:
+            return ("", "", "")
     if re.match(r"^https?://", s, re.I) and ".m3u8" in s.lower():
         # 与 resource_utils.fingerprint 保持同一身份规则，否则 m3u8 会被判 bad_link。
         return ("m3u8", "", hashlib.md5(s.encode("utf-8")).hexdigest())
