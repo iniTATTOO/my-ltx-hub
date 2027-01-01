@@ -26,3 +26,9 @@ data/*-claim-*.json
 # LTX claim 批量生产本地状态目录（含账号凭证 + 历史 links + 报告，绝不进 Git）
 ltx_claim_local/
 ltx_profiles/
+
+# 站点访问密码管理工具（本地 GUI + 明文密码历史 + 备份，绝不进 Git）
+tools_site_password/
+
+# 本地部署运维记录（含早期对话里贴过的真实 cookie / 账号密码，绝不进 Git）
+LTX资源目录站部署运维指南.md

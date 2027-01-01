@@ -26,6 +26,7 @@ import {
   renderNotFound,
   getShell,
 } from './_lib/ssr.js';
+import { gate, gateEnabled, privateResponse } from './_lib/gate.js';
 
 const HTML_CACHE = 'public, max-age=60, s-maxage=180, stale-while-revalidate=600';
 
@@ -130,7 +131,21 @@ function dataNotFound() {
 }
 
 export async function onRequest(context) {
+  const { request, env } = context;
+
+  // 访问密码：未配置 SITE_PASSWORD 时 gate() 直接返回 null，行为不变。
+  const blocked = await gate(request, env);
+  if (blocked) return blocked;
+
+  const res = await handleRequest(context);
+  // 私有部署下禁止任何边缘/浏览器缓存命中，否则未登录的访客可能拿到
+  // 已经缓存好的 HTML 或 /data/* JSON，绕过密码。
+  return gateEnabled(env) ? privateResponse(res) : res;
+}
+
+async function handleRequest(context) {
   const { request, env, next } = context;
+
   const method = request.method;
   if (method !== 'GET' && method !== 'HEAD') {
     return next();

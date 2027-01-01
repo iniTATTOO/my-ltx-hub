@@ -174,7 +174,9 @@ def audit_other_public_assets(root, failures):
         routes = json.loads(read_text(routes_path))
         include = routes.get("include") or []
         exclude = routes.get("exclude") or []
-        if "/data/*" not in include:
+        # 访问密码（SITE_PASSWORD）开启后 include 是 /*，整站都过 Functions，
+        # 这里同时接受显式 /data/* 与全站兜底的 /* 两种写法。
+        if "/data/*" not in include and "/*" not in include:
             failures.append("_routes.json does not route /data/* through Pages Functions")
         if any(e == "/*" or e.startswith("/data") for e in exclude):
             failures.append("_routes.json excludes a protected data path")

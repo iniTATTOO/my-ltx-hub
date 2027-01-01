@@ -113,6 +113,25 @@ jasna-ltx/
 
 ---
 
+## 🔐 访问密码（私有部署）
+
+整站默认不设防。在 Cloudflare Pages 里配一个环境变量 `SITE_PASSWORD` 就会自动变成「需要密码才能访问」的私有站：
+
+- **开启**：Cloudflare 控制台 → Workers 和 Pages → 本项目 → Settings → Variables and Secrets → 添加 `SITE_PASSWORD`（Production 和 Preview 都加），保存后重新部署一次。
+- **关闭**：删除该变量并重新部署（未配置时 [gate.js](file:///E:/git/my-ltx-hub/functions/_lib/gate.js) 直接放行，行为与现在完全一致，本地版也不受影响）。
+- **行为**：任何页面/静态资源/`/data/*`/`/api/*` 请求没密码时，HTML 一律 302 到 `/gate?next=...`，`/api/*` 返回 401 `{"reason":"gate"}`；密码正确后下发 `HttpOnly; Secure` 的签名 cookie（`ltx_gate`，30 天有效，HMAC-SHA256 由 `SITE_PASSWORD` 派生），之后正常访问。
+- **换密码**：改 `SITE_PASSWORD` 后所有已通过验证的浏览器立即失效。密码错误按 IP 限流（20 次/小时，存 `LTX_KV`）。
+- **代价**：`_routes.json` 已改成 `include: ["/*"]`，所有请求都会经过 Functions 再回落到静态资源，Function 调用量 = 全站请求量（Pages 免费额度 10 万次/天）；同时开启密码后所有响应强制 `Cache-Control: private, no-store`（避免未登录访客命中边缘缓存里已经生成好的 HTML / 分片而绕过密码），首屏会略慢一点。
+- 本地版（`启动本地版.cmd`，只听 `127.0.0.1:8787`）不经过 Functions，不需要密码。
+
+## 🚫 仓库转私有
+
+仓库改为私有后，Cloudflare Pages 的 Git 集成和 GitHub Actions 都照常工作，但要注意：
+
+- GitHub 免费账号的私有仓库 Actions 有每月额度（2,000 分钟）。当前 `.github/workflows/` 里 `sync.yml` 每 6 小时一次、`rss.yml` 跟随 sync、`covers.yml` 每天一次，合计每月接近甚至可能超过这个额度，跑超会停跑，需在 Actions 页面留意用量。
+- 之前公开期间被 Google 等抓取过的页面不会立刻消失，需要的话再在搜索引擎后台提交移除。
+- 私有后 `raw.githubusercontent.com` 的镜像地址失效，别人无法再 clone 你的 `data/`。
+
 ## 🛠️ 上线与自动同步配置步骤（大白话教程）
 
 ### 第一步：推送到你的 GitHub

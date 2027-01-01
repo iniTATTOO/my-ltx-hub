@@ -7,6 +7,7 @@
  */
 import { onRequest as origOnRequest } from '../_lib/orig_api.js';
 import { onRequest as legacyOnRequest } from '../_lib/legacy_api.js';
+import { gate, gateEnabled, privateResponse } from '../_lib/gate.js';
 
 const ORIG_PLAIN = new Set([
   '/api/crypto/session',
@@ -19,6 +20,18 @@ const ORIG_PLAIN = new Set([
 ]);
 
 export async function onRequest(context) {
+  const { request, env } = context;
+
+  // 访问密码：未配置 SITE_PASSWORD 时 gate() 返回 null，行为不变。
+  const blocked = await gate(request, env);
+  if (blocked) return blocked;
+
+  const res = await route(context);
+  // 私有部署下 API 响应不允许被边缘缓存。
+  return gateEnabled(env) ? privateResponse(res) : res;
+}
+
+async function route(context) {
   const { request } = context;
   const url = new URL(request.url);
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
