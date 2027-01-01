@@ -31,6 +31,10 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 安装抓取依赖（curl_cffi 用于模拟浏览器 TLS 指纹过 Cloudflare）
+        continue-on-error: true
+        run: pip install --quiet curl_cffi
+
       - name: 展开目录数据
         run: python -c "import gzip,shutil; shutil.copyfileobj(gzip.open('data/movies.json.gz','rb'), open('data/movies.json','wb'))"
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
 import os
 import re
@@ -46,6 +47,9 @@ def fingerprint(link: object):
     m = re.search(r"xt=urn:btih:([0-9A-Fa-f]{40})(?:&|$)", s)
     if s.startswith("magnet:?") and m:
         return ("magnet", "", m.group(1).lower())
+    if re.match(r"^https?://", s, re.I) and ".m3u8" in s.lower():
+        # 与 resource_utils.fingerprint 保持同一身份规则，否则 m3u8 会被判 bad_link。
+        return ("m3u8", "", hashlib.md5(s.encode("utf-8")).hexdigest())
     return ("", "", "")
 
 

@@ -560,7 +560,7 @@ function normalizeParams(input, defaults) {
   }
   let type = null;
   if (has('type') && p.type !== undefined && p.type !== null) {
-    if (p.type !== 'ed2k' && p.type !== 'magnet') throw invalidQueryError();
+    if (p.type !== 'ed2k' && p.type !== 'magnet' && p.type !== 'm3u8') throw invalidQueryError();
     type = p.type;
   }
   let status = 'all';
@@ -899,6 +899,7 @@ export function queryCatalog(catalog, rawParams, opts = {}) {
   const typeCounts = [
     ['ed2k', typeCountsMap.get('ed2k') || 0],
     ['magnet', typeCountsMap.get('magnet') || 0],
+    ['m3u8', typeCountsMap.get('m3u8') || 0],
   ];
 
   const metadataIncluded = opts.metadataIncluded ?? (rawParams && rawParams.metadata !== false);

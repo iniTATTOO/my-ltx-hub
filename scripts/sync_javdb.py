@@ -15,6 +15,11 @@ import subprocess
 import sys
 import time
 
+try:  # 模拟浏览器 TLS 指纹，过 Cloudflare；缺失时回退系统 curl
+    from curl_cffi import requests as cffi_requests
+except ImportError:
+    cffi_requests = None
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data", "movies.json")
 SUBCHK = os.path.join(ROOT, "data", "subtitle-checked.json")
@@ -32,6 +37,22 @@ def log(*a):
 
 
 def curl(url, timeout=45):
+    """取页面 HTML。
+
+    javdb 镜像挂在 Cloudflare 后面，命令行 curl 的 TLS 指纹会被判为 bot（403 挑战页），
+    所以优先用 curl_cffi 模拟浏览器指纹；未安装时回退到系统 curl。
+    """
+    if cffi_requests is not None:
+        try:
+            r = cffi_requests.get(
+                url, impersonate="chrome",
+                headers={"Accept-Language": "zh-CN,zh;q=0.9",
+                         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"},
+                timeout=timeout, allow_redirects=True)
+            if r.status_code < 400:
+                return r.text
+        except Exception as e:
+            log("   curl_cffi 失败:", str(e)[:60])
     try:
         out = subprocess.run(
             ["curl", "-sL", "--max-time", str(timeout), "-A", UA,

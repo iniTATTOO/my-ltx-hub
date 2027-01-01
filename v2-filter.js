@@ -86,7 +86,7 @@
     return Object.keys(mc).map(function (k) { return [k, mc[k]]; }).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0], 'ja'); });
   }
   function typeData() {
-    var tc = { ed2k: 0, magnet: 0 }, sub = 0, solo = 0, down = 0, its = items(), dl = dlSet();
+    var tc = { ed2k: 0, magnet: 0, m3u8: 0 }, sub = 0, solo = 0, down = 0, its = items(), dl = dlSet();
     for (var i = 0; i < its.length; i++) {
       var it = its[i], lt = it.linkType || (String(it.link || '').indexOf('ed2k:') === 0 ? 'ed2k' : String(it.link || '').indexOf('magnet:') === 0 ? 'magnet' : '');
       if (tc[lt] != null) tc[lt]++;
@@ -94,7 +94,7 @@
       if ((it.actors || []).length === 1) solo++;
       if (dl.has(it.code)) down++;
     }
-    return { ed2k: tc.ed2k, magnet: tc.magnet, sub: sub, solo: solo, downloaded: down };
+    return { ed2k: tc.ed2k, magnet: tc.magnet, m3u8: tc.m3u8, sub: sub, solo: solo, downloaded: down };
   }
   function countMatches() {
     var its = items();
@@ -206,13 +206,14 @@
     var defs = [
       ['ed2k', 'ed2k', T.ed2k, ''],
       ['magnet', '磁力', T.magnet, ''],
+      ['m3u8', 'm3u8', T.m3u8, '流媒体直链'],
       ['sub', '字幕', T.sub, '有中文字幕'],
       ['solo', '单体作品', T.solo, '仅看单个女优参演的作品'],
       ['downloaded', '已下载', T.downloaded, '仅看已下载的作品']
     ];
     var h = '<div class="picks">';
     for (var i = 0; i < defs.length; i++) {
-      var k = defs[i][0], on = (k === 'ed2k' || k === 'magnet') ? draft.resType === k : !!draft[k];
+      var k = defs[i][0], on = (k === 'ed2k' || k === 'magnet' || k === 'm3u8') ? draft.resType === k : !!draft[k];
       h += '<button class="d' + (on ? ' on' : '') + '" type="button" data-res="' + k + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (defs[i][3] ? ' title="' + esc(defs[i][3]) + '"' : '') + '><span>' + esc(defs[i][1]) + '</span><i>' + defs[i][2] + '</i></button>';
     }
     return h + '</div>';
@@ -368,7 +369,7 @@
       var rs = t.closest && t.closest('[data-res]');
       if (rs) {
         var rk = rs.getAttribute('data-res');
-        if (rk === 'ed2k' || rk === 'magnet') draft.resType = draft.resType === rk ? '' : rk;
+        if (rk === 'ed2k' || rk === 'magnet' || rk === 'm3u8') draft.resType = draft.resType === rk ? '' : rk;
         else draft[rk] = !draft[rk];
         render(true); return;
       }

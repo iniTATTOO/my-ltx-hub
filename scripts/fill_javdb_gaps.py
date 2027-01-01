@@ -27,6 +27,10 @@ import time
 import unicodedata
 import urllib.parse
 import urllib.request
+try:  # 模拟浏览器 TLS 指纹，过 Cloudflare；缺失时回退标准库（CI 未安装也能跑）
+    from curl_cffi import requests as cffi_requests
+except ImportError:
+    cffi_requests = None
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,6 +39,9 @@ CACHE = os.path.join(ROOT, "data", "javdb-gap-cache.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 BASES = ( "https://javdb583.com","https://javdb584.com","https://javdb585.com","https://javdb586.com")
+FETCH_TIMEOUT = 75  # 详情页资源多，实测 30s 拉不完一个页面
+# cookie 域与 url 判定要认全部镜像，否则镜像站导出的 cookie 会被当成无关域丢掉。
+JAVDB_HOSTS = tuple(urllib.parse.urlparse(b).netloc.lower() for b in BASES) + ("javdb.com",)
 COOKIE_HEADER = ""
 SEARCH_BLOCKED = False
 
@@ -221,22 +228,34 @@ def proxify(url, w=360, h=500):
     host = urllib.parse.urlparse(url).netloc.lower()
     allowed = {"c0.jdbstatic.com", "c1.jdbstatic.com", "c2.jdbstatic.com", "c3.jdbstatic.com",
                "c4.jdbstatic.com", "c5.jdbstatic.com", "pics.dmm.co.jp", "awsimgsrc.dmm.com",
-               "awsimgsrc.dmm.co.jp", "image.mgstage.com", "cf.javfree.me", "www.javbus.com"}
+               "awsimgsrc.dmm.co.jp", "image.mgstage.com", "cf.javfree.me", "www.javbus.com","www.busdmm.casa","www.seedmm.casa","www.buscdn.casa"}
     if host in allowed:
         return "/api/img?w=%d&h=%d&u=%s" % (w, h, urllib.parse.quote(url, safe=""))
     return ""
 
 
 def fetch_html(url):
+    """取页面 HTML。
+
+    javdb 各镜像都挂在 Cloudflare 后面，urllib / curl 的 TLS 指纹会被判为 bot
+    （403 + "Just a moment..." 挑战页），只有模拟真实浏览器指纹才能拿到 HTML，
+    所以这里走 curl_cffi。UA 由 impersonate 一并设置，不要手动覆盖，否则指纹对不上。
+    """
     headers = {
-        "User-Agent": UA,
         "Accept-Language": "zh-CN,zh;q=0.9",
-        "Accept": "text/html,application/xhtml+xml",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
     if COOKIE_HEADER:
         headers["Cookie"] = COOKIE_HEADER
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as r:
+    if cffi_requests is not None:
+        r = cffi_requests.get(url, impersonate="chrome", headers=headers,
+                              timeout=FETCH_TIMEOUT, allow_redirects=True)
+        r.raise_for_status()
+        return r.text
+    # 回退：标准库没有浏览器 TLS 指纹，很可能被 Cloudflare 判为 bot 而拿不到正文。
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    req.add_header("User-Agent", UA)
+    with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
         return r.read().decode("utf-8", "ignore")
 
 
@@ -268,7 +287,7 @@ def _cookie_pairs_from_file(path):
                 domain = str(c.get("domain") or "").lower()
                 if not name or not value:
                     continue
-                if domain and "javdb.com" not in domain:
+                if domain and not any(h in domain for h in JAVDB_HOSTS):
                     continue
                 exp = c.get("expirationDate", c.get("expires", 0))
                 try:
@@ -292,7 +311,7 @@ def _cookie_pairs_from_file(path):
             if len(parts) < 7:
                 continue
             domain, _flag, _path, _secure, exp, name, value = parts[:7]
-            if "javdb.com" not in domain.lower():
+            if not any(h in domain.lower() for h in JAVDB_HOSTS):
                 continue
             try:
                 if exp and float(exp) < now:

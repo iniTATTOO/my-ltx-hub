@@ -35,6 +35,9 @@ def fingerprint(link: object) -> tuple[str, str, str]:
         m = re.search(r"xt=urn:btih:([0-9A-Fa-f]{40})(?:&|$)", s)
         if m:
             return ("magnet", "", m.group(1).lower())
+    if re.match(r"^https?://", s, re.I) and ".m3u8" in s.lower():
+        # m3u8 流媒体直链没有内嵌哈希，用 URL 摘要充当唯一标识（同为 32 位 hex）。
+        return ("m3u8", "", hashlib.md5(s.encode("utf-8")).hexdigest())
     return ("", "", "")
 
 

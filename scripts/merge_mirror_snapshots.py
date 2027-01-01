@@ -74,7 +74,8 @@ ALLOW_IMG = {
     "cf.javfree.me", "javfree.me", "pics.dmm.co.jp", "image.mgstage.com", "www.knights-visual.com", "knights-visual.com",
     "www.max-a.co.jp", "cdn.up-timely.com", "www.javbus.com", "javbus.com", "pbs.twimg.com", "video.twimg.com", "abs.twimg.com",
     "awsimgsrc.dmm.com", "awsimgsrc.dmm.co.jp", "dl.getchu.com", "pic.duga.jp", "storage81000.contents.fc2.com",
-    "img.javstore.net", "img2.javstore.net",
+    "img.javstore.net", "img2.javstore.net","www.busdmm.casa","www.seedmm.casa","www.buscdn.casa",
+    "23.225.11.173",
 }
 
 

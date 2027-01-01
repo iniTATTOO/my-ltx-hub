@@ -2,7 +2,7 @@
 
 本工程是针对 `Jasna-LTX 资源库` 的 1:1 完整技术复刻，具备**零维护、全自动定时同步、纯前端极速响应、暗黑设计系统与下载器直接联动**的能力。
 
-> 主站：<https://initattoo-ltx.pages.dev/>（备用：<https://msinc-ltx-hub.pages.dev/>）
+
 
 ---
 

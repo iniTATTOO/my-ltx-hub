@@ -30,8 +30,14 @@ DATA = os.path.join(ROOT, "data", "movies.json")
 CACHE = os.path.join(ROOT, "data", "javbus-gap-cache.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+# 写入数据的 url 与拼接封面地址时统一用主站域名，避免把镜像域名带进 movies.json。
 BASE = "https://www.javbus.com"
-RE_TAG = re.compile(r"<[^>]+>")
+# 请求轮换顺序按实测连通性排：直连时主站与 busdmm 常超时，seedmm / buscdn 稳定可用，
+# 因此把它们放前面，避免每个番号都先白等两次 30s 超时。
+BASES = ("https://www.seedmm.casa", "https://www.buscdn.casa",
+         "https://www.busdmm.casa", "https://www.javbus.com")
+JAVBUS_HOSTS = {urllib.parse.urlparse(b).netloc.lower() for b in BASES} | {"javbus.com"}
+RE_TAG = re.compile(r"<[^>]+>")    
 RE_WS = re.compile(r"[\s　]+")
 
 # JavBus uses a mix of traditional/simplified Chinese and a few labels that
@@ -97,7 +103,7 @@ def proxify(url, w=360, h=500):
     if not re.match(r"^https?://", url, re.I):
         return ""
     host = urllib.parse.urlparse(url).netloc.lower()
-    if host in ("www.javbus.com", "javbus.com"):
+    if host in JAVBUS_HOSTS:
         return "/api/img?w=%d&h=%d&u=%s" % (w, h, urllib.parse.quote(url, safe=""))
     return ""
 
@@ -111,7 +117,9 @@ def proxy_from_env():
 
 
 def fetch_html(url, proxy=""):
-    cmd = ["curl", "-sS", "-L", "-m", "30", "--compressed", "-A", UA,
+    # 注意：不要加 --compressed。Windows 自带 curl 常是缺少 zlib 的构建，
+    # 会直接报 "option --compressed: the installed libcurl version doesn't support this"。
+    cmd = ["curl", "-sS", "-L", "-m", "30", "-A", UA,
            "-H", "Accept-Language: zh-CN,zh;q=0.9", "-H", "Accept: text/html,application/xhtml+xml",
            "-w", "\n__HTTP_STATUS__%{http_code}"]
     if proxy:
@@ -132,9 +140,14 @@ def fetch_html(url, proxy=""):
     return status, text
 
 
+def is_javbus_url(u):
+    """判断 url 是否指向 JavBus 主站或任一镜像。"""
+    return urllib.parse.urlparse(str(u or "")).netloc.lower() in JAVBUS_HOSTS
+
+
 def javbus_url(item, allow_code=False):
     u = str(item.get("url") or "").strip()
-    if "javbus.com" in u:
+    if is_javbus_url(u):
         p = urllib.parse.urlparse(u)
         path = p.path.rstrip("/")
         if not path or path == "/":
@@ -153,18 +166,24 @@ def javbus_url_variants(item, allow_code=False):
     Many amateur labels are stored with a numeric site prefix (for example
     420POW-097), while JavBus publishes the detail page under POW-097.
     Only fall back to the stripped form when the direct code URL misses.
+
+    每个镜像站各生成一组地址：先主站（含变体），主站全挂才换下一个镜像。
     """
     urls = []
-    first = javbus_url(item, allow_code)
-    if first:
-        urls.append(first)
-    if allow_code:
-        code = str(item.get("code") or "").strip().upper()
-        m = re.match(r"^\d{2,4}([A-Z]+-\d+)$", code)
-        if m:
-            alt = BASE + "/" + urllib.parse.quote(m.group(1))
-            if alt not in urls:
-                urls.append(alt)
+
+    def add(url):
+        if url and url not in urls:
+            urls.append(url)
+
+    for base in BASES:
+        first = javbus_url(item, allow_code)
+        if first:
+            add(base + urllib.parse.urlparse(first).path)
+        if allow_code:
+            code = str(item.get("code") or "").strip().upper()
+            m = re.match(r"^\d{2,4}([A-Z]+-\d+)$", code)
+            if m:
+                add(base + "/" + urllib.parse.quote(m.group(1)))
     return urls
 
 
@@ -304,7 +323,7 @@ def main():
             r"^\d{2,4}[A-Z]+-\d+$", str(it.get("code") or "").strip().upper()
         ):
             continue
-        has_bus_url = "javbus.com" in str(it.get("url") or "")
+        has_bus_url = is_javbus_url(it.get("url"))
         if not javbus_url(it, args.try_code_url):
             continue
         if args.try_code_url and not has_bus_url and all(

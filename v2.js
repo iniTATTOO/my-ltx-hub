@@ -1203,6 +1203,17 @@
     var code = String((it && it.code) || '').toUpperCase();
     var wantRid = rid == null ? '' : String(rid);
     if (!code) return Promise.resolve({ ok: false, error: '没有找到该作品' });
+    // m3u8 是本站自采的流媒体直链，不在 ltx 原站库里，原站 claim 必然拿不到，
+    // 因此改走 /api/m3u8（服务端从 catalog 取，链接不落公开静态文件）。
+    if (it && it.linkType === 'm3u8') {
+      return fetch('/api/m3u8?code=' + encodeURIComponent(code), { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j && j.link) return { ok: true, code: code, link: j.link, resourceId: wantRid };
+          return { ok: false, code: code, error: (j && j.error) || '该作品暂无 m3u8 链接' };
+        })
+        .catch(function () { return { ok: false, code: code, error: 'm3u8 获取失败' }; });
+    }
     var req = { code: code };
     if (wantRid) req.resourceId = wantRid;
     return claimItems([req]).then(function (res) {
