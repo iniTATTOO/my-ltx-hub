@@ -101,7 +101,9 @@ export async function onRequestGet({ request, env, params }) {
     status: 200,
     headers: {
       'Content-Type': 'application/vnd.apple.mpegurl',
-      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(decodeOnce(params.name))}`,
+      // attachment 版本：部分下载器不认 inline，只按附件名保存。
+      // filename 用纯 ASCII（HTTP 头不能直接放中文），filename* 给完整 UTF-8 标题。
+      'Content-Disposition': `attachment; filename="${code}.m3u8"; filename*=UTF-8''${encodeURIComponent(decodeOnce(params.name))}`,
       ...NO_STORE,
     },
   });
