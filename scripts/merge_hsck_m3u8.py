@@ -38,6 +38,7 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "movies.json"
+COVERS_DIR = ROOT / "covers"
 HSCK_OUTPUT = Path(r"E:\git\hsck\output")
 
 
@@ -52,8 +53,13 @@ def norm_code(value) -> str:
     return m.group(1) + m.group(2) if m else s
 
 
-def proxify_cover(url: str) -> str:
-    """外站封面转成本站代理地址，避免浏览器直接加载被拦。"""
+def proxify_cover(url: str, code: str = "") -> str:
+    """外站封面转成本站代理地址，避免浏览器直接加载被拦。
+
+    hsck 图床是裸 IP + 8443，Cloudflare Workers 取不到它（实测 /api/img 返回 502），
+    浏览器直连又会在部分网络下白屏。所以只要 covers/ 里已经有本地副本，就优先
+    返回站内路径；没有副本时才退回源站直链。
+    """
     url = (url or "").strip()
     if not url:
         return ""
@@ -61,9 +67,11 @@ def proxify_cover(url: str) -> str:
         return url
     if not url.startswith(("http://", "https://")):
         return ""
-    # hsck 图床是裸 IP + 8443 端口。Cloudflare Workers 取不到它（实测 /api/img 返回
-    # 502），但浏览器直连能正常渲染、证书也不报错，所以这里保持直链不包装。
     if "23.225.11.173" in url:
+        if code:
+            safe = "".join(ch for ch in str(code) if ch.isalnum() or ch in "-_")
+            if safe and (COVERS_DIR / (safe + ".jpg")).exists():
+                return "/covers/" + safe + ".jpg"
         return url
     return "/api/img?w=360&h=500&u=" + quote(url, safe="")
 
@@ -87,7 +95,7 @@ def build_item(row: dict) -> dict:
         "actors": [],
         "date": "",
         "maker": "",
-        "cover": proxify_cover(row.get("cover") or ""),
+        "cover": proxify_cover(row.get("cover") or "", code),
         "url": "",
         "score": 0.0,
         "votes": 0,
