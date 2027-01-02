@@ -152,16 +152,27 @@
       var r = await fetch('/data/movies-manifest.json?v=' + Date.now(), { cache: 'no-store' });
       if (!r.ok) throw new Error('manifest ' + r.status);
       var man = await r.json();
-      var arr = [];
-      var chunkLists = await Promise.all(man.chunks.map(function (ch, ci) {
+
+      // 延迟加载：先拉前 3 片（1800 条）渲染首屏，后台再拉剩余
+      var FIRST_BATCH = 3;
+      var allChunks = man.chunks || [];
+      var firstChunks = allChunks.slice(0, FIRST_BATCH);
+      var restChunks = allChunks.slice(FIRST_BATCH);
+
+      function fetchChunk(ch, ci) {
         var cu = ch.u || '';
         if (!/^https?:\/\//i.test(cu)) cu = '/' + String(cu).replace(/^\.?\//, '');
         return fetch(cu + (cu.indexOf('?') < 0 ? '?' : '&') + 'v=' + encodeURIComponent(man.updated_at || Date.now()), { cache: 'no-store' }).then(function (cr) {
           if (!cr.ok) throw new Error('chunk ' + ci + ' ' + cr.status);
           return cr.json();
         }).then(function (cj) { return (cj && cj.items) ? cj.items : []; });
-      }));
-      for (var ci = 0; ci < chunkLists.length; ci++) arr = arr.concat(chunkLists[ci]);
+      }
+
+      // 先拉前 3 片
+      var firstLists = await Promise.all(firstChunks.map(fetchChunk));
+      var arr = [];
+      for (var ci = 0; ci < firstLists.length; ci++) arr = arr.concat(firstLists[ci]);
+
       try {
         var trm = JSON.parse(localStorage.getItem('v2.trans') || '{}');
         for (var tmi = 0; tmi < arr.length; tmi++) {
@@ -169,6 +180,7 @@
           if (tmv) arr[tmi].title_zh = tmv;
         }
       } catch (e) {}
+
       window.__v2items = arr; window.__v2man = man; window.__v2ready = true;
       var grid = document.getElementById('grid');
       if (!grid) return;
@@ -195,6 +207,28 @@
       } catch (e) {}
       if (window.__v2apply) window.__v2apply();
       else { grid.innerHTML = arr.map(cardHtml).join(''); if (window.v2syncFav) window.v2syncFav(); if (window.v2syncWant) window.v2syncWant(); if (window.v2applyPrefs) window.v2applyPrefs(); }
+
+      // 后台拉剩余 chunks，拉完后合并到 __v2items 并重新渲染
+      if (restChunks.length) {
+        Promise.all(restChunks.map(fetchChunk)).then(function (restLists) {
+          for (var ri = 0; ri < restLists.length; ri++) {
+            for (var rj = 0; rj < restLists[ri].length; rj++) {
+              var restItem = restLists[ri][rj];
+              var trm2 = JSON.parse(localStorage.getItem('v2.trans') || '{}');
+              var tmv2 = trm2[restItem.code];
+              if (tmv2) restItem.title_zh = tmv2;
+              arr.push(restItem);
+            }
+          }
+          window.__v2items = arr;
+          if (shown) shown.textContent = arr.length;
+          if (window.__v2state) window.__v2state.total = arr.length;
+          if (window.__v2apply) window.__v2apply();
+          else { grid.innerHTML = arr.map(cardHtml).join(''); if (window.v2syncFav) window.v2syncFav(); if (window.v2syncWant) window.v2syncWant(); if (window.v2applyPrefs) window.v2applyPrefs(); }
+        }).catch(function (e2) {
+          console.warn('后台加载剩余 chunks 失败：', e2);
+        });
+      }
     } catch (e) {
       var note = document.querySelector('.v2note');
       if (!note) {

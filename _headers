@@ -19,9 +19,15 @@
 /ssr/*
   Cache-Control: public, max-age=3600
 
-# 数据文件：边缘/浏览器缓存 30 分钟，允许 stale-while-revalidate
-/data/*
-  Cache-Control: no-store
+# 数据文件：manifest 不缓存（要检查更新），chunks 缓存 1 天
+/data/movies-manifest.json
+  Cache-Control: no-cache
+
+/data/chunks/*
+  Cache-Control: public, max-age=86400
+
+/data/*.json
+  Cache-Control: no-cache
 
 # RSS 订阅源：边缘缓存 30 分钟
 /rss.xml
