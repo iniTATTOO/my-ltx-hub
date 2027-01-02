@@ -28,6 +28,24 @@
     return !!(it && (it.hasLink || it.linkId || (Array.isArray(it.resources) && it.resources.length) || String(it.link || '').trim()));
   }
   window.v2hasLink = itemHasLink;
+
+  // 统一资源类型全集判断：从 resources / links / link 收集所有类型
+  function resourceTypesOf(it) {
+    var types = {};
+    function add(l) {
+      l = String(l || '').trim();
+      if (l.indexOf('ed2k://') === 0) types.ed2k = 1;
+      else if (l.indexOf('magnet:?') === 0) types.magnet = 1;
+      else if (l.toLowerCase().indexOf('.m3u8') >= 0) types.m3u8 = 1;
+    }
+    if (it) {
+      add(it.link);
+      (it.links || []).forEach(add);
+      (it.resources || []).forEach(function (r) { add(r && r.link); });
+    }
+    return Object.keys(types);
+  }
+  window.v2resourceTypes = resourceTypesOf;
   function cardHtml(it) {
     var cover = it.cover || '';
     var title = it.title_zh || it.title || it.code || '';
@@ -87,10 +105,13 @@
     var link = it.link || '';
     var hasLink = itemHasLink(it);
     var lt = it.linkType || (link.indexOf('ed2k:') === 0 ? 'ed2k' : link.indexOf('magnet:') === 0 ? 'magnet' : '');
-    // m3u8 是 HLS 流媒体播放源，与 ed2k/magnet 这类 P2P 下载源性质不同，卡片上加角标区分
-    var typeBadge = (lt === 'm3u8')
-      ? '<span class="v2type-badge" style="position:absolute;right:8px;bottom:32px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;line-height:16px;background:rgba(6,182,212,.92);color:#fff;letter-spacing:.02em;pointer-events:none;z-index:3" title="HLS 流媒体资源，可在线播放" aria-label="HLS 流媒体资源">HLS</span>'
-      : '';
+    // 多资源类型徽章：显示全集类型（如 [ed2k] [m3u8]），不只主链
+    var allTypes = resourceTypesOf(it);
+    var badgeLabels = { ed2k: 'ed2k', magnet: '磁力', m3u8: 'HLS' };
+    var badgeColors = { ed2k: 'rgba(16,185,129,.92)', magnet: 'rgba(139,92,246,.92)', m3u8: 'rgba(6,182,212,.92)' };
+    var typeBadge = allTypes.map(function (t) {
+      return '<span class="v2type-badge" style="position:absolute;right:8px;bottom:32px;padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;line-height:16px;background:' + (badgeColors[t] || 'rgba(107,114,128,.92)') + ';color:#fff;letter-spacing:.02em;pointer-events:none;z-index:3;margin-left:2px" title="' + esc(badgeLabels[t] || t) + ' 资源" aria-label="' + esc(badgeLabels[t] || t) + ' 资源">' + esc(badgeLabels[t] || t) + '</span>';
+    }).join('');
     var sz = sizeStr(it.size);
     var search = [it.code, it.title, it.title_zh, actorsTxt, it.maker, (it.genres || []).join(' ')].join(' ').toLowerCase();
     var act;

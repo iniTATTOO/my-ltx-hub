@@ -88,8 +88,16 @@
   function typeData() {
     var tc = { ed2k: 0, magnet: 0, m3u8: 0 }, sub = 0, solo = 0, down = 0, its = items(), dl = dlSet();
     for (var i = 0; i < its.length; i++) {
-      var it = its[i], lt = it.linkType || (String(it.link || '').indexOf('ed2k:') === 0 ? 'ed2k' : String(it.link || '').indexOf('magnet:') === 0 ? 'magnet' : '');
-      if (tc[lt] != null) tc[lt]++;
+      var it = its[i];
+      // 多资源：只要任一 link 是该类型就计数（不是只看主链）
+      var types = window.v2resourceTypes ? window.v2resourceTypes(it) : [];
+      var lt = it.linkType || (String(it.link || '').indexOf('ed2k:') === 0 ? 'ed2k' : String(it.link || '').indexOf('magnet:') === 0 ? 'magnet' : '');
+      if (types.indexOf('ed2k') >= 0) tc.ed2k++;
+      else if (lt === 'ed2k') tc.ed2k++;
+      if (types.indexOf('magnet') >= 0) tc.magnet++;
+      else if (lt === 'magnet') tc.magnet++;
+      if (types.indexOf('m3u8') >= 0) tc.m3u8++;
+      else if (lt === 'm3u8') tc.m3u8++;
       if (it.subtitle) sub++;
       if ((it.actors || []).length === 1) solo++;
       if (dl.has(it.code)) down++;
@@ -139,8 +147,12 @@
         if (!gok) continue;
       }
       if (f.maker && (it.maker || '') !== f.maker) continue;
-      var lt2 = it.linkType || (String(it.link || '').indexOf('ed2k:') === 0 ? 'ed2k' : String(it.link || '').indexOf('magnet:') === 0 ? 'magnet' : '');
-      if (f.resType && lt2 !== f.resType) continue;
+      // 多资源筛选：只要条目全集包含该类型即可（不只看主链）
+      if (f.resType) {
+        var allTypes2 = window.v2resourceTypes ? window.v2resourceTypes(it) : [];
+        var lt2 = it.linkType || (String(it.link || '').indexOf('ed2k:') === 0 ? 'ed2k' : String(it.link || '').indexOf('magnet:') === 0 ? 'magnet' : '');
+        if (allTypes2.indexOf(f.resType) < 0 && lt2 !== f.resType) continue;
+      }
       if (f.sub && !it.subtitle) continue;
       if (f.solo && (it.actors || []).length !== 1) continue;
       if (f.downloaded && !dl.has(it.code)) continue;

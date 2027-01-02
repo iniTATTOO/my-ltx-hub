@@ -337,30 +337,42 @@ def main():
                     if links_of(it) and not it.get("hasLink"):
                         it["hasLink"] = True
                         changed_any = True
-                    if not src_def.get("metadata_only") and not links_of(it):
+                    # 已有条目：追加镜像新发现的 link（不覆盖主链，只追加）
+                    if not src_def.get("metadata_only"):
+                        existing_links = links_of(it)
                         gained = []
                         for l in links_of(si):
                             k = link_key(l)
                             if k and k in used_keys:
                                 continue
+                            # 跳过本地已有的 link（按精确字符串和 key 双重去重）
+                            if l in existing_links:
+                                continue
+                            if k and k in {link_key(el) for el in existing_links}:
+                                continue
                             if l not in gained:
                                 gained.append(l)
                         if gained:
-                            it["links"] = gained
-                            it["link"] = gained[0]
+                            # 本地已有 links：追加；本地没有：初始化
+                            if existing_links:
+                                it["links"] = existing_links + gained
+                                stats["appended_link"] = stats.get("appended_link", 0) + 1
+                            else:
+                                it["links"] = gained
+                                it["link"] = gained[0]
+                                it["linkType"] = link_type(gained[0])
+                                stats["filled_link"] = stats.get("filled_link", 0) + 1
                             it["hasLink"] = True
-                            it["linkType"] = link_type(gained[0])
-                            if not it.get("size"):
-                                it["size"] = int(si.get("size") or ed2k_size(gained[0]) or 0)
                             it["pending"] = False
                             it["linkPending"] = False
                             it["missing"] = False
                             it["waiting"] = False
+                            if not it.get("size"):
+                                it["size"] = int(si.get("size") or ed2k_size(gained[0]) or 0)
                             for l in gained:
                                 k = link_key(l)
                                 if k:
                                     used_keys.add(k)
-                            stats["filled_link"] = stats.get("filled_link", 0) + 1
                             changed_any = True
                     continue
                 if src_def.get("metadata_only"):

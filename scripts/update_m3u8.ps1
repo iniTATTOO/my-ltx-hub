@@ -20,8 +20,8 @@
 .PARAMETER SkipCrawl
     不跑爬虫，直接用已有 CSV（配合 -Csv 指定文件，或自动取 output 下最新的 hsck_qp_new_*.csv）
 
-.PARAMETER NoPush
-    只更新本地数据，不推送仓库
+.PARAMETER Push
+    采集完成后推送到两个仓库（默认不推送，采集阶段只写本地数据）
 
 .PARAMETER Deploy
     推送完成后顺带部署到 Cloudflare Pages（需已开代理节点并用 wrangler login 登录过）
@@ -31,15 +31,19 @@
 
 .EXAMPLE
     .\scripts\update_m3u8.ps1
-    完整流程：抓取 → 补 size → 下载封面 → 合并 → 重跑管线 → 推送两个仓库
+    采集流程：抓取 → 补 size → 下载封面 → 合并 → 重跑管线（不推送）
 
 .EXAMPLE
-    .\scripts\update_m3u8.ps1 -SkipCrawl -Csv "E:\git\hsck\output\hsck_qp_new_0102113242.csv" -NoPush
+    .\scripts\update_m3u8.ps1 -SkipCrawl -Csv "E:\git\hsck\output\hsck_qp_new_0102113242.csv"
     用指定 CSV 更新本地数据，不推送
+
+.EXAMPLE
+    .\scripts\update_m3u8.ps1 -Push
+    采集完成后推送到 origin 与 legacy
 #>
 param(
     [switch]$SkipCrawl,
-    [switch]$NoPush,
+    [switch]$Push,
     [switch]$Deploy,
     [string]$Csv = ""
 )
@@ -78,7 +82,7 @@ function Commit-And-Push([string]$msg) {
     if ($staged -eq 0) { Log "  本组无改动，跳过"; return }
     git -C $Hub commit -m $msg 2>&1 | Out-Null
     Log ("  提交 {0}（{1} 个文件）" -f $msg, $staged)
-    if ($NoPush) { return }
+    if (-not $Push) { return }
     foreach ($r in @("origin", "legacy")) {
         if (Push-Remote $r) { Log "  → $r 推送成功" } else { Log "  !! $r 推送失败（本地提交已保留，可稍后手动 git push）" }
     }
@@ -163,7 +167,7 @@ finally {
 }
 
 # ---------------------------------------------------------------- 8. 推送
-if (-not $NoPush) {
+if ($Push) {
     Log "== 6/6 推送到 origin 与 legacy =="
 
     # 1) 代码与脚本（体积小，先推，保证逻辑先落地）
